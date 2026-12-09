@@ -9,6 +9,8 @@ const STORAGE_KEY = 'mttv:v2';
 const CHANNEL_RE = /^[a-zA-Z0-9_]{3,25}$/;
 const PARENT = [location.hostname];
 const LAYOUTS = [1, 4];
+const DEFAULT_SIDEBAR_WIDTH = 288;
+const MIN_SIDEBAR_WIDTH = 200;
 
 const grid = document.getElementById('grid');
 const addForm = document.getElementById('add-form');
@@ -24,8 +26,9 @@ const chatPanel = document.getElementById('chat-panel');
 const chatFrame = document.getElementById('chat-frame');
 const chatChannelLink = document.getElementById('chat-channel');
 const chatCloseBtn = document.getElementById('chat-close');
+const sidebarResizer = document.getElementById('sidebar-resizer');
 
-/** @type {{layout: number, channels: {name: string, muted: boolean}[], slots: (string|null)[], chatChannel: string|null, quadSlots: (string|null)[]|null}} */
+/** @type {{layout: number, channels: {name: string, muted: boolean}[], slots: (string|null)[], chatChannel: string|null, quadSlots: (string|null)[]|null, sidebarWidth: number}} */
 let state = loadState();
 /** assigned channel name -> card record ({el, entry, embed, player, iframe}) */
 const cards = new Map();
@@ -64,6 +67,11 @@ function loadState() {
   const quadSlots = Array.isArray(raw?.quadSlots)
     ? [...new Set(raw.quadSlots.filter((n) => typeof n === 'string' && seen.has(n)))].slice(0, 4)
     : null;
+  const sidebarWidth = clamp(
+    Number(raw?.sidebarWidth) || DEFAULT_SIDEBAR_WIDTH,
+    MIN_SIDEBAR_WIDTH,
+    maxSidebarWidth(),
+  );
   // Migrate older per-card chat flags to the single shared chat panel.
   let chatChannel =
     typeof raw?.chatChannel === 'string' && seen.has(raw.chatChannel) ? raw.chatChannel : null;
@@ -73,11 +81,15 @@ function loadState() {
     );
     if (legacy) chatChannel = legacy.name.toLowerCase();
   }
-  return { layout, channels, slots: autoFill(slots, channels, layout), chatChannel, quadSlots };
+  return { layout, channels, slots: autoFill(slots, channels, layout), chatChannel, quadSlots, sidebarWidth };
 }
 
 function save() {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+}
+
+function clamp(n, min, max) {
+  return Math.min(max, Math.max(min, n));
 }
 
 /** Trim/pad slots to the layout size, filling empty slots with unassigned channels in list order. */
@@ -354,11 +366,9 @@ function renderSidebar() {
     li.draggable = true;
     li.className =
       'group flex cursor-grab select-none items-center gap-2 rounded-lg px-2 py-1.5 text-sm hover:bg-zinc-800';
-    const slotIdx = state.slots.indexOf(entry.name);
     li.innerHTML = `
       ${ICONS.grip}
       <span class="truncate">${entry.name}</span>
-      ${slotIdx >= 0 ? `<span class="shrink-0 rounded bg-purple-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-purple-400">S${slotIdx + 1}</span>` : ''}
       <button type="button" data-action="delete" title="Remove stream"
         class="ml-auto shrink-0 rounded p-1 text-zinc-500 opacity-0 transition-opacity hover:bg-red-500/15 hover:text-red-400 group-hover:opacity-100">${ICONS.close}</button>`;
 
@@ -550,6 +560,45 @@ function createCard(entry) {
   return card;
 }
 
+// ---------- sidebar resizing ----------
+
+function maxSidebarWidth() {
+  return Math.max(MIN_SIDEBAR_WIDTH, Math.min(520, Math.floor(window.innerWidth * 0.5)));
+}
+
+function applySidebarWidth() {
+  sidebar.style.width = `${state.sidebarWidth}px`;
+}
+
+let resizing = false;
+sidebarResizer.addEventListener('pointerdown', (e) => {
+  resizing = true;
+  sidebarResizer.setPointerCapture(e.pointerId);
+  sidebarResizer.classList.add('bg-purple-500/60');
+  document.body.classList.add('select-none', 'cursor-col-resize');
+  e.preventDefault();
+});
+sidebarResizer.addEventListener('pointermove', (e) => {
+  if (!resizing) return;
+  state.sidebarWidth = clamp(Math.round(e.clientX), MIN_SIDEBAR_WIDTH, maxSidebarWidth());
+  applySidebarWidth();
+});
+function endResize(e) {
+  if (!resizing) return;
+  resizing = false;
+  if (sidebarResizer.hasPointerCapture(e.pointerId)) sidebarResizer.releasePointerCapture(e.pointerId);
+  sidebarResizer.classList.remove('bg-purple-500/60');
+  document.body.classList.remove('select-none', 'cursor-col-resize');
+  save();
+}
+sidebarResizer.addEventListener('pointerup', endResize);
+sidebarResizer.addEventListener('pointercancel', endResize);
+sidebarResizer.addEventListener('dblclick', () => {
+  state.sidebarWidth = DEFAULT_SIDEBAR_WIDTH;
+  applySidebarWidth();
+  save();
+});
+
 // ---------- drag & drop ----------
 
 function wireSlotDrop(el) {
@@ -623,8 +672,14 @@ window.addEventListener('resize', () => {
     lastCols = cols;
     renderAll();
   }
+  const max = maxSidebarWidth();
+  if (state.sidebarWidth > max) {
+    state.sidebarWidth = max;
+    applySidebarWidth();
+  }
 });
 
 // ---------- init ----------
 
+applySidebarWidth();
 renderAll();
