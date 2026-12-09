@@ -176,6 +176,7 @@ function playerSrc(entry) {
     parent: PARENT[0],
     autoplay: 'true',
     muted: String(entry.muted),
+    controls: 'false',
   });
   return `https://player.twitch.tv/?${params}`;
 }
@@ -326,6 +327,10 @@ const svg = (paths) =>
   `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" class="h-4 w-4">${paths}</svg>`;
 
 const ICONS = {
+  play: svg(
+    '<path stroke-linecap="round" stroke-linejoin="round" d="M5.25 5.653c0-.856.917-1.398 1.667-.986l11.54 6.347a1.125 1.125 0 0 1 0 1.972l-11.54 6.347a1.125 1.125 0 0 1-1.667-.986V5.653Z"/>',
+  ),
+  pause: svg('<path stroke-linecap="round" d="M15.75 5.25v13.5m-7.5-13.5v13.5"/>'),
   volume: svg(
     '<path stroke-linecap="round" stroke-linejoin="round" d="M11 5 6 9H3v6h3l5 4V5Z"/><path stroke-linecap="round" d="M15.5 8.5a5 5 0 0 1 0 7M18.5 6a9 9 0 0 1 0 12"/>',
   ),
@@ -571,6 +576,14 @@ function updateMuteAllButton() {
   muteAllBtn.classList.toggle('opacity-40', state.channels.length === 0);
 }
 
+function updatePlayButton(card) {
+  const btn = card.el.querySelector('[data-action="play"]');
+  const paused = card.player?.isPaused() ?? false;
+  btn.innerHTML = paused ? ICONS.play : ICONS.pause;
+  btn.title = paused ? 'Play' : 'Pause';
+  btn.disabled = !card.player;
+}
+
 function updateFocusButton(card) {
   const btn = card.el.querySelector('[data-action="focus"]');
   const single = state.layout === 1;
@@ -630,6 +643,12 @@ function renderChatPanel() {
   for (const card of cards.values()) updateChatButton(card);
 }
 
+function togglePlay(card) {
+  if (!card.player) return;
+  if (card.player.isPaused()) card.player.play();
+  else card.player.pause();
+}
+
 function toggleMute(card) {
   card.entry.muted = !card.entry.muted;
   if (!card.entry.muted && card.entry.volume === 0) {
@@ -668,6 +687,8 @@ function createCard(entry) {
          title="Open ${entry.name} on Twitch"
          class="truncate text-sm font-semibold transition-colors hover:text-purple-400">${entry.name}</a>
       <div class="ml-auto flex shrink-0 items-center gap-1">
+        <button type="button" data-action="play" disabled
+          class="${BTN} disabled:cursor-default disabled:opacity-40"></button>
         <button type="button" data-action="focus" class="${BTN}"></button>
         <button type="button" data-action="mute" class="${BTN}"></button>
         <input type="range" data-action="volume" min="0" max="1" step="0.05" value="${entry.volume}" disabled
@@ -691,6 +712,7 @@ function createCard(entry) {
   const card = { el, entry, embed: null, player: null, iframe: null };
   cards.set(entry.name, card);
 
+  el.querySelector('[data-action="play"]').addEventListener('click', () => togglePlay(card));
   el.querySelector('[data-action="focus"]').addEventListener('click', () => toggleFocus(entry.name));
   el.querySelector('[data-action="mute"]').addEventListener('click', () => toggleMute(card));
   el.querySelector('[data-action="chat"]').addEventListener('click', () => toggleChat(entry.name));
@@ -703,6 +725,7 @@ function createCard(entry) {
     applyQuality(card);
     save();
   });
+  updatePlayButton(card);
   updateFocusButton(card);
   updateMuteButton(card);
   updateChatButton(card);
@@ -741,6 +764,8 @@ function createCard(entry) {
       playerEl.innerHTML = '';
       // Twitch.Player renders a video-only iframe on player.twitch.tv.
       // (Twitch.Embed points at embed.twitch.tv, which now serves the full page with chat.)
+      // controls:false hides Twitch's own control bar and hover overlays (an undocumented
+      // but player-native embed option); playback is driven from the card header instead.
       const embed = new Twitch.Player(playerEl, {
         channel: entry.name,
         width: '100%',
@@ -748,17 +773,22 @@ function createCard(entry) {
         parent: PARENT,
         autoplay: true,
         muted: entry.muted,
+        controls: false,
       });
       card.embed = embed;
       embed.addEventListener(Twitch.Player.READY, () => {
         card.player = embed.getPlayer();
         card.player?.setMuted(card.entry.muted);
         applyVolume(card);
+        updatePlayButton(card);
         updateMuteButton(card);
         updateQualitySelect(card);
       });
+      embed.addEventListener(Twitch.Player.PLAY, () => updatePlayButton(card));
+      embed.addEventListener(Twitch.Player.PAUSE, () => updatePlayButton(card));
       // Qualities are only known once playback starts; restore the saved choice then.
       embed.addEventListener(Twitch.Player.PLAYING, () => {
+        updatePlayButton(card);
         updateQualitySelect(card);
         applyQuality(card);
         if (!availableQualities(card).length) {
@@ -781,7 +811,8 @@ function createCard(entry) {
       iframe.allowFullscreen = true;
       playerEl.appendChild(iframe);
       card.iframe = iframe;
-      // Volume/quality cannot be controlled without the SDK player.
+      // Volume/quality/playback cannot be controlled without the SDK player.
+      el.querySelector('[data-action="play"]').title = 'Playback requires the Twitch player SDK';
       volumeSlider.title = 'Volume requires the Twitch player SDK';
       qualitySelect.title = 'Quality requires the Twitch player SDK';
     }
