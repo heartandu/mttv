@@ -689,15 +689,16 @@ function createCard(entry) {
       <div class="ml-auto flex shrink-0 items-center gap-1">
         <button type="button" data-action="play" disabled
           class="${BTN} disabled:cursor-default disabled:opacity-40"></button>
-        <button type="button" data-action="focus" class="${BTN}"></button>
         <button type="button" data-action="mute" class="${BTN}"></button>
         <input type="range" data-action="volume" min="0" max="1" step="0.05" value="${entry.volume}" disabled
           title="Volume" aria-label="Volume for ${entry.name}"
-          class="w-16 shrink-0 cursor-pointer accent-purple-500 disabled:cursor-default disabled:opacity-40">
+          class="mx-1.5 w-16 shrink-0 cursor-pointer accent-purple-500 disabled:cursor-default disabled:opacity-40">
         <select data-action="quality" disabled title="Quality" aria-label="Quality for ${entry.name}"
-          class="max-w-24 shrink-0 rounded-md border border-zinc-700 bg-zinc-900 px-1 py-1 text-xs text-zinc-300 outline-none focus:border-purple-500 disabled:opacity-40">
+          class="mx-1.5 max-w-24 shrink-0 rounded-md border border-zinc-700 bg-zinc-900 px-1 py-1 text-xs text-zinc-300 outline-none focus:border-purple-500 disabled:opacity-40">
           <option value="auto">Auto</option>
         </select>
+        <span class="mx-1 h-4 w-px shrink-0 bg-zinc-700" aria-hidden="true"></span>
+        <button type="button" data-action="focus" class="${BTN}"></button>
         <button type="button" data-action="chat" class="${BTN}"></button>
         <button type="button" data-action="eject" class="${BTN}" title="Clear slot">${ICONS.eject}</button>
       </div>
