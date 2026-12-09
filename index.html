@@ -67,6 +67,13 @@
 
         <div class="flex items-center gap-1 px-3 pb-1 pt-3 text-xs font-semibold uppercase tracking-wider text-zinc-500">
           Streams <span id="stream-count"></span>
+          <button id="sort-streams" type="button" title="Sort alphabetically (A→Z)"
+            class="ml-auto rounded p-1 text-zinc-500 transition-colors hover:bg-zinc-800 hover:text-zinc-100">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" class="h-4 w-4">
+              <path stroke-linecap="round" d="M3 6h10M3 12h7M3 18h4"/>
+              <path stroke-linecap="round" stroke-linejoin="round" d="M18 6v12m3-3-3 3-3-3"/>
+            </svg>
+          </button>
         </div>
         <ul id="stream-list" class="flex-1 space-y-0.5 overflow-y-auto px-2 pb-2"></ul>
         <p id="sidebar-empty" class="px-3 pb-3 text-xs text-zinc-600">

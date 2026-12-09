@@ -27,6 +27,7 @@ const chatFrame = document.getElementById('chat-frame');
 const chatChannelLink = document.getElementById('chat-channel');
 const chatCloseBtn = document.getElementById('chat-close');
 const sidebarResizer = document.getElementById('sidebar-resizer');
+const sortStreamsBtn = document.getElementById('sort-streams');
 
 /** @type {{layout: number, channels: {name: string, muted: boolean}[], slots: (string|null)[], chatChannel: string|null, quadSlots: (string|null)[]|null, sidebarWidth: number}} */
 let state = loadState();
@@ -37,6 +38,7 @@ let sdkPromise = null;
 let hintTimer = null;
 let dragPayload = null; // { name } while a drag is in progress
 let chatLoadedFor = null; // channel currently loaded in the chat iframe
+let sortAscending = true; // direction of the next sort-button click
 
 // ---------- persistence ----------
 
@@ -301,6 +303,20 @@ function removeChannel(name) {
   if (state.chatChannel === name) state.chatChannel = null;
   save();
   renderAll();
+}
+
+/** Move a channel to a new position in the sidebar list; slot assignments are untouched. */
+function reorderChannel(name, toIndex) {
+  const from = state.channels.findIndex((c) => c.name === name);
+  if (from === -1) return;
+  const [entry] = state.channels.splice(from, 1);
+  const idx = clamp(from < toIndex ? toIndex - 1 : toIndex, 0, state.channels.length);
+  state.channels.splice(idx, 0, entry);
+  // Manual ordering supersedes the sort toggle: next click sorts A→Z again.
+  sortAscending = true;
+  sortStreamsBtn.title = 'Sort alphabetically (A→Z)';
+  save();
+  renderSidebar();
 }
 
 // ---------- rendering ----------
@@ -619,22 +635,42 @@ function wireSlotDrop(el) {
 
 function clearDropHighlights() {
   for (const el of grid.children) el.classList.remove('ring-2', 'ring-purple-500');
-  sidebar.classList.remove('bg-zinc-900');
   grid.classList.remove('drag-active');
+  clearReorderIndicators();
 }
 
-// Dropping an assigned stream back onto the sidebar clears its slot.
-sidebar.addEventListener('dragover', (e) => {
-  if (!dragPayload || !state.slots.includes(dragPayload.name)) return;
+// ---------- sidebar reorder ----------
+
+/** Insertion position for the current pointer: before the item whose top half is hovered, else after the last. */
+function reorderTargetFromEvent(e) {
+  const items = [...streamList.children];
+  for (let i = 0; i < items.length; i++) {
+    const rect = items[i].getBoundingClientRect();
+    if (e.clientY < rect.top + rect.height / 2) return { index: i, el: items[i], before: true };
+  }
+  return { index: items.length, el: items[items.length - 1] ?? null, before: false };
+}
+
+function clearReorderIndicators() {
+  for (const li of streamList.children) li.classList.remove('drop-before', 'drop-after');
+}
+
+streamList.addEventListener('dragover', (e) => {
+  if (!dragPayload) return;
   e.preventDefault();
   e.dataTransfer.dropEffect = 'move';
-  sidebar.classList.add('bg-zinc-900');
+  clearReorderIndicators();
+  const { el, before } = reorderTargetFromEvent(e);
+  if (el) el.classList.add(before ? 'drop-before' : 'drop-after');
 });
-sidebar.addEventListener('dragleave', () => sidebar.classList.remove('bg-zinc-900'));
-sidebar.addEventListener('drop', (e) => {
+streamList.addEventListener('dragleave', (e) => {
+  if (!streamList.contains(e.relatedTarget)) clearReorderIndicators();
+});
+streamList.addEventListener('drop', (e) => {
   e.preventDefault();
-  sidebar.classList.remove('bg-zinc-900');
-  if (dragPayload) unassign(dragPayload.name);
+  clearReorderIndicators();
+  if (!dragPayload) return;
+  reorderChannel(dragPayload.name, reorderTargetFromEvent(e).index);
 });
 
 // ---------- global events ----------
@@ -663,6 +699,18 @@ chatCloseBtn.addEventListener('click', () => {
   state.chatChannel = null;
   save();
   renderChatPanel();
+});
+
+sortStreamsBtn.addEventListener('click', () => {
+  state.channels.sort((a, b) =>
+    sortAscending ? a.name.localeCompare(b.name) : b.name.localeCompare(a.name),
+  );
+  sortAscending = !sortAscending;
+  sortStreamsBtn.title = sortAscending
+    ? 'Sort alphabetically (A→Z)'
+    : 'Sort reverse alphabetically (Z→A)';
+  save();
+  renderSidebar();
 });
 
 let lastCols = effectiveCols();

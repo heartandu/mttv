@@ -30,3 +30,11 @@ html {
   position: absolute;
   inset: 0;
 }
+
+/* Insertion indicator while reordering the sidebar list (no layout shift). */
+#stream-list li.drop-before {
+  box-shadow: 0 -2px 0 0 #a855f7;
+}
+#stream-list li.drop-after {
+  box-shadow: 0 2px 0 0 #a855f7;
+}
