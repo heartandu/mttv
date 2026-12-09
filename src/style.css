@@ -4,12 +4,14 @@ html {
   color-scheme: dark;
 }
 
-/* Slot grid: columns are set from JS based on layout + viewport width.
-   Cards and placeholders are placed explicitly via grid-row/grid-column,
-   so swapping slots never re-parents (and thus never reloads) an iframe. */
+/* Slot grid: columns/rows are set from JS based on layout + viewport width.
+   The grid fills the viewport; cards and placeholders are placed explicitly
+   via grid-row/grid-column, so swapping slots never re-parents (and thus
+   never reloads) an iframe. */
 #grid {
   display: grid;
   gap: 1rem;
+  height: 100%;
 }
 
 /* Make the Twitch embed iframe fill its aspect-ratio container. */

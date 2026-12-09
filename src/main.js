@@ -8,7 +8,7 @@
 const STORAGE_KEY = 'mttv:v2';
 const CHANNEL_RE = /^[a-zA-Z0-9_]{3,25}$/;
 const PARENT = [location.hostname];
-const LAYOUTS = [1, 2, 4];
+const LAYOUTS = [1, 4];
 
 const grid = document.getElementById('grid');
 const addForm = document.getElementById('add-form');
@@ -55,11 +55,9 @@ function loadState() {
       channels.push({ name, muted: c.muted !== false });
     }
   }
-  const layout = LAYOUTS.includes(Number(raw?.layout))
-    ? Number(raw.layout)
-    : raw?.cols
-      ? Number(raw.cols) <= 1 ? 1 : Number(raw.cols) === 2 ? 2 : 4
-      : 2;
+  // The 2-stream layout was removed; migrate it (and old column counts) to 1 or 4.
+  const saved = Number(raw?.layout ?? raw?.cols);
+  const layout = saved === 1 ? 1 : 4;
   const slots = Array.isArray(raw?.slots)
     ? [...new Set(raw.slots.filter((n) => typeof n === 'string' && seen.has(n)))]
     : [];
@@ -269,7 +267,10 @@ function effectiveCols() {
 }
 
 function renderAll() {
-  grid.style.gridTemplateColumns = `repeat(${effectiveCols()}, minmax(0, 1fr))`;
+  const cols = effectiveCols();
+  const rows = state.layout / cols;
+  grid.style.gridTemplateColumns = `repeat(${cols}, minmax(0, 1fr))`;
+  grid.style.gridTemplateRows = `repeat(${rows}, minmax(0, 1fr))`;
   renderSlots();
   renderSidebar();
   renderChatPanel();
@@ -301,7 +302,7 @@ function renderSlots() {
     } else {
       const ph = document.createElement('div');
       ph.className =
-        'grid aspect-video place-items-center rounded-xl border-2 border-dashed border-zinc-800 text-sm text-zinc-600';
+        'grid h-full min-h-0 place-items-center rounded-xl border-2 border-dashed border-zinc-800 text-sm text-zinc-600';
       ph.style.gridRow = String(row);
       ph.style.gridColumn = String(col);
       ph.dataset.slot = String(i);
@@ -422,10 +423,10 @@ function toggleMute(card) {
 
 function createCard(entry) {
   const el = document.createElement('article');
-  el.className = 'overflow-hidden rounded-xl border border-zinc-800 bg-zinc-900';
+  el.className = 'flex h-full min-h-0 flex-col overflow-hidden rounded-xl border border-zinc-800 bg-zinc-900';
   el.innerHTML = `
     <div data-part="header" draggable="true" title="Drag to move to another slot"
-      class="flex cursor-grab select-none items-center gap-2 border-b border-zinc-800 px-3 py-2">
+      class="flex shrink-0 cursor-grab select-none items-center gap-2 border-b border-zinc-800 px-3 py-2">
       ${ICONS.grip}
       <a href="https://www.twitch.tv/${entry.name}" target="_blank" rel="noopener"
          title="Open ${entry.name} on Twitch"
@@ -436,8 +437,8 @@ function createCard(entry) {
         <button type="button" data-action="eject" class="${BTN}" title="Clear slot">${ICONS.eject}</button>
       </div>
     </div>
-    <div class="flex items-stretch">
-      <div data-part="player" class="player relative aspect-video min-w-0 flex-1 bg-black">
+    <div class="flex min-h-0 flex-1 items-stretch">
+      <div data-part="player" class="player relative min-h-0 min-w-0 flex-1 bg-black">
         <div class="grid h-full place-items-center text-xs text-zinc-600">Loading player…</div>
       </div>
     </div>`;
