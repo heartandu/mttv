@@ -25,7 +25,7 @@ const chatFrame = document.getElementById('chat-frame');
 const chatChannelLink = document.getElementById('chat-channel');
 const chatCloseBtn = document.getElementById('chat-close');
 
-/** @type {{layout: number, channels: {name: string, muted: boolean}[], slots: (string|null)[], chatChannel: string|null}} */
+/** @type {{layout: number, channels: {name: string, muted: boolean}[], slots: (string|null)[], chatChannel: string|null, quadSlots: (string|null)[]|null}} */
 let state = loadState();
 /** assigned channel name -> card record ({el, entry, embed, player, iframe}) */
 const cards = new Map();
@@ -61,6 +61,9 @@ function loadState() {
   const slots = Array.isArray(raw?.slots)
     ? [...new Set(raw.slots.filter((n) => typeof n === 'string' && seen.has(n)))]
     : [];
+  const quadSlots = Array.isArray(raw?.quadSlots)
+    ? [...new Set(raw.quadSlots.filter((n) => typeof n === 'string' && seen.has(n)))].slice(0, 4)
+    : null;
   // Migrate older per-card chat flags to the single shared chat panel.
   let chatChannel =
     typeof raw?.chatChannel === 'string' && seen.has(raw.chatChannel) ? raw.chatChannel : null;
@@ -70,7 +73,7 @@ function loadState() {
     );
     if (legacy) chatChannel = legacy.name.toLowerCase();
   }
-  return { layout, channels, slots: autoFill(slots, channels, layout), chatChannel };
+  return { layout, channels, slots: autoFill(slots, channels, layout), chatChannel, quadSlots };
 }
 
 function save() {
@@ -181,6 +184,8 @@ const ICONS = {
   ),
   close: svg('<path stroke-linecap="round" d="M6 6l12 12M18 6 6 18"/>'),
   eject: svg('<path stroke-linecap="round" stroke-linejoin="round" d="M12 4l8 9H4l8-9Z"/><path stroke-linecap="round" d="M5 17h14"/>'),
+  focus: svg('<path stroke-linecap="round" stroke-linejoin="round" d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/>'),
+  unfocus: svg('<path stroke-linecap="round" stroke-linejoin="round" d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5"/>'),
   grip: '<svg viewBox="0 0 24 24" fill="currentColor" class="h-4 w-4 shrink-0 text-zinc-600"><circle cx="9" cy="6" r="1.5"/><circle cx="15" cy="6" r="1.5"/><circle cx="9" cy="12" r="1.5"/><circle cx="15" cy="12" r="1.5"/><circle cx="9" cy="18" r="1.5"/><circle cx="15" cy="18" r="1.5"/></svg>',
 };
 
@@ -225,10 +230,37 @@ function activateChannel(name) {
 
 function setLayout(n) {
   if (!LAYOUTS.includes(n) || state.layout === n) return;
+  // Remember the quad arrangement so it can be restored when switching back.
+  if (state.layout === 4 && n === 1) state.quadSlots = [...state.slots];
+  if (n === 4 && state.quadSlots) {
+    state.slots = autoFill(state.quadSlots, state.channels, 4);
+    state.quadSlots = null;
+  } else {
+    state.slots = autoFill(state.slots, state.channels, n);
+  }
   state.layout = n;
-  state.slots = autoFill(state.slots, state.channels, n);
   save();
   renderAll();
+}
+
+/** One-click switch between quad view and a single focused stream. */
+function toggleFocus(name) {
+  if (state.layout === 4) {
+    state.quadSlots = [...state.slots];
+    state.layout = 1;
+    state.slots = [name];
+    save();
+    renderAll();
+  } else {
+    setLayout(4);
+    if (!state.slots.includes(name)) {
+      // Keep the focused stream visible when returning to quad.
+      const empty = state.slots.indexOf(null);
+      state.slots[empty >= 0 ? empty : 0] = name;
+      save();
+      renderAll();
+    }
+  }
 }
 
 // ---------- channel management ----------
@@ -299,6 +331,7 @@ function renderSlots() {
       card.el.style.gridRow = String(row);
       card.el.style.gridColumn = String(col);
       card.el.dataset.slot = String(i);
+      updateFocusButton(card);
     } else {
       const ph = document.createElement('div');
       ph.className =
@@ -369,6 +402,13 @@ function updateMuteAllButton() {
   muteAllBtn.classList.toggle('opacity-40', state.channels.length === 0);
 }
 
+function updateFocusButton(card) {
+  const btn = card.el.querySelector('[data-action="focus"]');
+  const single = state.layout === 1;
+  btn.innerHTML = single ? ICONS.unfocus : ICONS.focus;
+  btn.title = single ? 'Back to 4 streams' : 'Focus (single stream)';
+}
+
 function updateMuteButton(card) {
   const btn = card.el.querySelector('[data-action="mute"]');
   btn.innerHTML = card.entry.muted ? ICONS.muted : ICONS.volume;
@@ -432,6 +472,7 @@ function createCard(entry) {
          title="Open ${entry.name} on Twitch"
          class="truncate text-sm font-semibold transition-colors hover:text-purple-400">${entry.name}</a>
       <div class="ml-auto flex shrink-0 items-center gap-1">
+        <button type="button" data-action="focus" class="${BTN}"></button>
         <button type="button" data-action="mute" class="${BTN}"></button>
         <button type="button" data-action="chat" class="${BTN}"></button>
         <button type="button" data-action="eject" class="${BTN}" title="Clear slot">${ICONS.eject}</button>
@@ -447,9 +488,11 @@ function createCard(entry) {
   const card = { el, entry, embed: null, player: null, iframe: null };
   cards.set(entry.name, card);
 
+  el.querySelector('[data-action="focus"]').addEventListener('click', () => toggleFocus(entry.name));
   el.querySelector('[data-action="mute"]').addEventListener('click', () => toggleMute(card));
   el.querySelector('[data-action="chat"]').addEventListener('click', () => toggleChat(entry.name));
   el.querySelector('[data-action="eject"]').addEventListener('click', () => unassign(entry.name));
+  updateFocusButton(card);
   updateMuteButton(card);
   updateChatButton(card);
 
