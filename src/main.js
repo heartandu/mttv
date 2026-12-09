@@ -7,6 +7,8 @@
 
 const STORAGE_KEY = 'mttv:v2';
 const CHANNEL_RE = /^[a-zA-Z0-9_]{3,25}$/;
+const QUALITY_RE = /^[a-zA-Z0-9_]{1,20}$/;
+const DEFAULT_VOLUME = 0.5;
 const PARENT = [location.hostname];
 const LAYOUTS = [1, 4];
 const DEFAULT_SIDEBAR_WIDTH = 288;
@@ -29,7 +31,7 @@ const chatCloseBtn = document.getElementById('chat-close');
 const sidebarResizer = document.getElementById('sidebar-resizer');
 const sortStreamsBtn = document.getElementById('sort-streams');
 
-/** @type {{layout: number, channels: {name: string, muted: boolean}[], slots: (string|null)[], chatChannel: string|null, quadSlots: (string|null)[]|null, sidebarWidth: number}} */
+/** @type {{layout: number, channels: {name: string, muted: boolean, volume: number, quality: string}[], slots: (string|null)[], chatChannel: string|null, quadSlots: (string|null)[]|null, sidebarWidth: number}} */
 let state = loadState();
 /** assigned channel name -> card record ({el, entry, embed, player, iframe}) */
 const cards = new Map();
@@ -57,7 +59,13 @@ function loadState() {
       const name = c.name.toLowerCase();
       if (!CHANNEL_RE.test(name) || seen.has(name)) continue;
       seen.add(name);
-      channels.push({ name, muted: c.muted !== false });
+      const volume = Number(c.volume);
+      channels.push({
+        name,
+        muted: c.muted !== false,
+        volume: Number.isFinite(volume) ? clamp(volume, 0, 1) : DEFAULT_VOLUME,
+        quality: typeof c.quality === 'string' && QUALITY_RE.test(c.quality) ? c.quality : 'auto',
+      });
     }
   }
   // The 2-stream layout was removed; migrate it (and old column counts) to 1 or 4.
@@ -181,6 +189,64 @@ function applyMute(card) {
   }
 }
 
+/** Apply the entry's volume via the SDK player (no-op in fallback iframe mode). */
+function applyVolume(card) {
+  card.player?.setVolume(card.entry.volume);
+}
+
+// ---------- quality ----------
+
+const QUALITY_LABELS = { auto: 'Auto', chunked: 'Source', audio_only: 'Audio only' };
+
+/** Normalize getQualities() output (objects with a `group`, or plain strings) to {group, name}. */
+function availableQualities(card) {
+  const raw = card.player?.getQualities?.() ?? [];
+  const seen = new Set();
+  const out = [];
+  for (const q of raw) {
+    const group = typeof q === 'string' ? q : q?.group;
+    if (typeof group !== 'string' || !group || seen.has(group)) continue;
+    seen.add(group);
+    out.push({ group, name: typeof q === 'string' ? '' : q.name });
+  }
+  return out;
+}
+
+function qualityLabel(q) {
+  return QUALITY_LABELS[q.group] || q.name || q.group;
+}
+
+/** Rebuild the quality options from the player and reflect the entry's saved choice. */
+function updateQualitySelect(card) {
+  const select = card.el.querySelector('[data-action="quality"]');
+  const qualities = availableQualities(card);
+  const options = qualities.length ? qualities : [{ group: 'auto', name: '' }];
+  if (!options.some((q) => q.group === 'auto')) options.unshift({ group: 'auto', name: '' });
+  select.innerHTML = '';
+  for (const q of options) {
+    const opt = document.createElement('option');
+    opt.value = q.group;
+    opt.textContent = qualityLabel(q);
+    select.appendChild(opt);
+  }
+  const available = options.some((q) => q.group === card.entry.quality);
+  select.value = available ? card.entry.quality : 'auto';
+  if (qualities.length && !available && card.entry.quality !== 'auto') {
+    // Saved quality no longer offered by the stream — fall back to auto.
+    // (Only when qualities are known; an empty list just means "not ready yet".)
+    card.entry.quality = 'auto';
+    save();
+  }
+  select.disabled = !card.player || !qualities.length;
+}
+
+/** Apply the entry's saved quality once the player offers it. */
+function applyQuality(card) {
+  if (!card.player) return;
+  if (!availableQualities(card).some((q) => q.group === card.entry.quality)) return;
+  if (card.player.getQuality() !== card.entry.quality) card.player.setQuality(card.entry.quality);
+}
+
 // ---------- icons ----------
 
 const svg = (paths) =>
@@ -289,7 +355,7 @@ function addChannel(raw) {
     showHint(`${name} is already added`);
     return;
   }
-  state.channels.push({ name, muted: true, chat: false });
+  state.channels.push({ name, muted: true, chat: false, volume: DEFAULT_VOLUME, quality: 'auto' });
   const empty = state.slots.indexOf(null);
   if (empty >= 0) state.slots[empty] = name;
   save();
@@ -440,6 +506,14 @@ function updateMuteButton(card) {
   btn.innerHTML = card.entry.muted ? ICONS.muted : ICONS.volume;
   btn.title = card.entry.muted ? 'Unmute' : 'Mute';
   btn.setAttribute('aria-pressed', String(!card.entry.muted));
+  updateVolumeSlider(card);
+}
+
+function updateVolumeSlider(card) {
+  const slider = card.el.querySelector('[data-action="volume"]');
+  slider.value = String(card.entry.volume);
+  slider.disabled = !card.player;
+  slider.classList.toggle('opacity-40', card.entry.muted);
 }
 
 function updateChatButton(card) {
@@ -481,9 +555,28 @@ function renderChatPanel() {
 
 function toggleMute(card) {
   card.entry.muted = !card.entry.muted;
+  if (!card.entry.muted && card.entry.volume === 0) {
+    // Unmuting a zero-volume stream should be audible again.
+    card.entry.volume = DEFAULT_VOLUME;
+    applyVolume(card);
+  }
   applyMute(card);
   updateMuteButton(card);
   updateMuteAllButton();
+  save();
+}
+
+/** Slider drag: set the volume and treat it as an explicit mute/unmute intent. */
+function setVolume(card, value) {
+  card.entry.volume = clamp(value, 0, 1);
+  const mute = card.entry.volume === 0;
+  if (card.entry.muted !== mute) {
+    card.entry.muted = mute;
+    applyMute(card);
+    updateMuteAllButton();
+  }
+  applyVolume(card);
+  updateMuteButton(card);
   save();
 }
 
@@ -500,6 +593,13 @@ function createCard(entry) {
       <div class="ml-auto flex shrink-0 items-center gap-1">
         <button type="button" data-action="focus" class="${BTN}"></button>
         <button type="button" data-action="mute" class="${BTN}"></button>
+        <input type="range" data-action="volume" min="0" max="1" step="0.05" value="${entry.volume}" disabled
+          title="Volume" aria-label="Volume for ${entry.name}"
+          class="w-16 shrink-0 cursor-pointer accent-purple-500 disabled:cursor-default disabled:opacity-40">
+        <select data-action="quality" disabled title="Quality" aria-label="Quality for ${entry.name}"
+          class="max-w-24 shrink-0 rounded-md border border-zinc-700 bg-zinc-900 px-1 py-1 text-xs text-zinc-300 outline-none focus:border-purple-500 disabled:opacity-40">
+          <option value="auto">Auto</option>
+        </select>
         <button type="button" data-action="chat" class="${BTN}"></button>
         <button type="button" data-action="eject" class="${BTN}" title="Clear slot">${ICONS.eject}</button>
       </div>
@@ -518,12 +618,31 @@ function createCard(entry) {
   el.querySelector('[data-action="mute"]').addEventListener('click', () => toggleMute(card));
   el.querySelector('[data-action="chat"]').addEventListener('click', () => toggleChat(entry.name));
   el.querySelector('[data-action="eject"]').addEventListener('click', () => unassign(entry.name));
+  const volumeSlider = el.querySelector('[data-action="volume"]');
+  volumeSlider.addEventListener('input', () => setVolume(card, Number(volumeSlider.value)));
+  const qualitySelect = el.querySelector('[data-action="quality"]');
+  qualitySelect.addEventListener('change', () => {
+    card.entry.quality = qualitySelect.value;
+    applyQuality(card);
+    save();
+  });
   updateFocusButton(card);
   updateMuteButton(card);
   updateChatButton(card);
+  updateQualitySelect(card);
 
   const header = el.querySelector('[data-part="header"]');
+  // dragstart targets the header itself, so remember where the pointer went down
+  // to keep slider/select interactions from dragging the card.
+  let dragFromControl = false;
+  header.addEventListener('pointerdown', (e) => {
+    dragFromControl = !!e.target.closest('input, select');
+  });
   header.addEventListener('dragstart', (e) => {
+    if (dragFromControl) {
+      e.preventDefault();
+      return;
+    }
     dragPayload = { name: entry.name };
     e.dataTransfer.setData('text/plain', entry.name);
     e.dataTransfer.effectAllowed = 'move';
@@ -557,7 +676,22 @@ function createCard(entry) {
       embed.addEventListener(Twitch.Player.READY, () => {
         card.player = embed.getPlayer();
         card.player?.setMuted(card.entry.muted);
+        applyVolume(card);
         updateMuteButton(card);
+        updateQualitySelect(card);
+      });
+      // Qualities are only known once playback starts; restore the saved choice then.
+      embed.addEventListener(Twitch.Player.PLAYING, () => {
+        updateQualitySelect(card);
+        applyQuality(card);
+        if (!availableQualities(card).length) {
+          // They can arrive slightly after the playing event — retry once.
+          setTimeout(() => {
+            if (!cards.has(entry.name)) return;
+            updateQualitySelect(card);
+            applyQuality(card);
+          }, 1000);
+        }
       });
     } catch {
       // SDK unavailable — fall back to a plain player iframe so the stream still plays.
@@ -570,6 +704,9 @@ function createCard(entry) {
       iframe.allowFullscreen = true;
       playerEl.appendChild(iframe);
       card.iframe = iframe;
+      // Volume/quality cannot be controlled without the SDK player.
+      volumeSlider.title = 'Volume requires the Twitch player SDK';
+      qualitySelect.title = 'Quality requires the Twitch player SDK';
     }
   })();
 
