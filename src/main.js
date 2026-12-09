@@ -194,6 +194,79 @@ function applyVolume(card) {
   card.player?.setVolume(card.entry.volume);
 }
 
+// ---------- channel info (avatar + live status) ----------
+
+// Twitch's own API needs OAuth; ivr.fi is a public CORS-enabled mirror that
+// returns the profile image (`logo`) and live stream info in one request.
+const INFO_REFRESH_MS = 60_000;
+/** name -> { avatar: string|null, online: boolean, at: number } */
+const channelInfo = new Map();
+/** name -> in-flight fetch promise (dedupes concurrent requests) */
+const infoPending = new Map();
+
+function fetchChannelInfo(name) {
+  const cached = channelInfo.get(name);
+  if (cached && Date.now() - cached.at < INFO_REFRESH_MS) return Promise.resolve(cached);
+  if (infoPending.has(name)) return infoPending.get(name);
+  const pending = (async () => {
+    let info;
+    try {
+      const res = await fetch(`https://api.ivr.fi/v2/twitch/user?login=${encodeURIComponent(name)}`);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const [user] = await res.json();
+      info = {
+        avatar: typeof user?.logo === 'string' && user.logo ? user.logo : null,
+        online: user?.stream?.type === 'live',
+        at: Date.now(),
+      };
+    } catch {
+      // API unavailable — keep whatever we knew before (or nothing).
+      info = { avatar: cached?.avatar ?? null, online: cached?.online ?? false, at: Date.now() };
+    }
+    channelInfo.set(name, info);
+    infoPending.delete(name);
+    return info;
+  })();
+  infoPending.set(name, pending);
+  return pending;
+}
+
+/** Apply cached avatar/live state to a sidebar avatar element (letter fallback). */
+function paintAvatar(el, name) {
+  const info = channelInfo.get(name);
+  el.classList.toggle('ring-2', Boolean(info?.online));
+  el.title = info?.online ? 'Live now' : '';
+  const img = el.querySelector('img');
+  if (info?.avatar) {
+    if (img) {
+      if (img.getAttribute('src') !== info.avatar) img.src = info.avatar;
+    } else {
+      el.textContent = '';
+      const image = document.createElement('img');
+      image.src = info.avatar;
+      image.alt = '';
+      image.draggable = false; // the whole <li> is the drag source
+      image.className = 'h-full w-full object-cover';
+      image.addEventListener('error', () => {
+        image.remove();
+        el.textContent = name[0].toUpperCase();
+      });
+      el.appendChild(image);
+    }
+  } else if (img) {
+    img.remove();
+    el.textContent = name[0].toUpperCase();
+  }
+}
+
+/** Fetch (or reuse cached) info, then update the sidebar row if it still exists. */
+function refreshChannelInfo(name) {
+  return fetchChannelInfo(name).then(() => {
+    const el = streamList.querySelector(`li[data-channel="${name}"] [data-part="avatar"]`);
+    if (el) paintAvatar(el, name);
+  });
+}
+
 // ---------- quality ----------
 
 const QUALITY_LABELS = { auto: 'Auto', chunked: 'Source', audio_only: 'Audio only' };
@@ -446,13 +519,17 @@ function renderSidebar() {
   for (const entry of state.channels) {
     const li = document.createElement('li');
     li.draggable = true;
+    li.dataset.channel = entry.name;
     li.className =
       'group flex cursor-grab select-none items-center gap-2 rounded-lg px-2 py-1.5 text-sm hover:bg-zinc-800';
     li.innerHTML = `
-      ${ICONS.grip}
+      <span data-part="avatar"
+        class="grid h-6 w-6 shrink-0 place-items-center overflow-hidden rounded-full bg-zinc-800 text-[10px] font-bold uppercase text-zinc-400 ring-green-500">${entry.name[0].toUpperCase()}</span>
       <span class="truncate">${entry.name}</span>
       <button type="button" data-action="delete" title="Remove stream"
         class="ml-auto shrink-0 rounded p-1 text-zinc-500 opacity-0 transition-opacity hover:bg-red-500/15 hover:text-red-400 group-hover:opacity-100">${ICONS.close}</button>`;
+    paintAvatar(li.querySelector('[data-part="avatar"]'), entry.name);
+    refreshChannelInfo(entry.name);
 
     li.addEventListener('dragstart', (e) => {
       dragPayload = { name: entry.name };
@@ -868,3 +945,8 @@ window.addEventListener('resize', () => {
 
 applySidebarWidth();
 renderAll();
+
+// Keep avatars and live status fresh while the app is open.
+setInterval(() => {
+  for (const entry of state.channels) refreshChannelInfo(entry.name);
+}, INFO_REFRESH_MS);
