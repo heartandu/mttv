@@ -635,9 +635,8 @@ function renderSidebar() {
 function updateLayoutButtons() {
   for (const btn of layoutSelect.querySelectorAll('button')) {
     const active = Number(btn.dataset.layout) === state.layout;
-    btn.className = `grid place-items-center px-2.5 py-1.5 transition-colors ${
-      active ? 'bg-purple-600 text-white' : 'text-zinc-400 hover:bg-zinc-800'
-    }`;
+    btn.className = `grid place-items-center px-2.5 py-1.5 transition-colors ${active ? 'bg-purple-600 text-white' : 'text-zinc-400 hover:bg-zinc-800'
+      }`;
     btn.setAttribute('aria-pressed', String(active));
   }
 }
@@ -772,7 +771,7 @@ function createCard(entry) {
           title="Volume" aria-label="Volume for ${entry.name}"
           class="mx-1.5 w-16 shrink-0 cursor-pointer accent-purple-500 disabled:cursor-default disabled:opacity-40">
         <select data-action="quality" disabled title="Quality" aria-label="Quality for ${entry.name}"
-          class="mx-1.5 max-w-24 shrink-0 rounded-md border border-zinc-700 bg-zinc-900 px-1 py-1 text-xs text-zinc-300 outline-none focus:border-purple-500 disabled:opacity-40">
+          class="mx-1.5 max-w-24 shrink-0 rounded-md border border-zinc-700 bg-zinc-900 py-1 pl-2 pr-6 text-xs text-zinc-300 outline-none focus:border-purple-500 disabled:opacity-40 quality-select">
           <option value="auto">Auto</option>
         </select>
         <span class="mx-1 h-4 w-px shrink-0 bg-zinc-700" aria-hidden="true"></span>
