@@ -31,9 +31,10 @@ const chatFrame = document.getElementById('chat-frame');
 const chatChannelLink = document.getElementById('chat-channel');
 const chatCloseBtn = document.getElementById('chat-close');
 const sidebarResizer = document.getElementById('sidebar-resizer');
+const sidebarToggleBtn = document.getElementById('sidebar-toggle');
 const sortStreamsBtn = document.getElementById('sort-streams');
 
-/** @type {{layout: number, channels: {name: string, muted: boolean, volume: number, quality: string}[], slots: (string|null)[], chatChannel: string|null, quadSlots: (string|null)[]|null, sidebarWidth: number}} */
+/** @type {{layout: number, channels: {name: string, muted: boolean, volume: number, quality: string}[], slots: (string|null)[], chatChannel: string|null, quadSlots: (string|null)[]|null, sidebarWidth: number, sidebarHidden: boolean}} */
 let state = loadState();
 /** assigned channel name -> card record ({el, entry, embed, player, iframe}) */
 const cards = new Map();
@@ -115,7 +116,15 @@ function loadState() {
     );
     if (legacy) chatChannel = legacy.name.toLowerCase();
   }
-  return { layout, channels, slots: autoFill(slots, channels, layout), chatChannel, quadSlots, sidebarWidth };
+  return {
+    layout,
+    channels,
+    slots: autoFill(slots, channels, layout),
+    chatChannel,
+    quadSlots,
+    sidebarWidth,
+    sidebarHidden: raw?.sidebarHidden === true,
+  };
 }
 
 function save() {
@@ -369,6 +378,12 @@ const ICONS = {
   focus: svg('<path stroke-linecap="round" stroke-linejoin="round" d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/>'),
   unfocus: svg('<path stroke-linecap="round" stroke-linejoin="round" d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5"/>'),
   grip: '<svg viewBox="0 0 24 24" fill="currentColor" class="h-4 w-4 shrink-0 text-zinc-600"><circle cx="9" cy="6" r="1.5"/><circle cx="15" cy="6" r="1.5"/><circle cx="9" cy="12" r="1.5"/><circle cx="15" cy="12" r="1.5"/><circle cx="9" cy="18" r="1.5"/><circle cx="15" cy="18" r="1.5"/></svg>',
+  sidebarHide: svg(
+    '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/><path stroke-linecap="round" stroke-linejoin="round" d="m16 15-3-3 3-3"/>',
+  ),
+  sidebarShow: svg(
+    '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/><path stroke-linecap="round" stroke-linejoin="round" d="m14 9 3 3-3 3"/>',
+  ),
 };
 
 const BTN = 'rounded-md p-1.5 text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-zinc-100';
@@ -910,7 +925,25 @@ function createCard(entry) {
   return card;
 }
 
-// ---------- sidebar resizing ----------
+// ---------- sidebar visibility & resizing ----------
+
+/** Show/hide the sidebar (and its resizer) and reflect the state on the toggle button. */
+function applySidebarVisibility() {
+  sidebar.classList.toggle('hidden', state.sidebarHidden);
+  sidebar.classList.toggle('flex', !state.sidebarHidden);
+  sidebarResizer.classList.toggle('hidden', state.sidebarHidden);
+  const label = state.sidebarHidden ? 'Show sidebar' : 'Hide sidebar';
+  sidebarToggleBtn.innerHTML = state.sidebarHidden ? ICONS.sidebarShow : ICONS.sidebarHide;
+  sidebarToggleBtn.title = label;
+  sidebarToggleBtn.setAttribute('aria-label', label);
+  sidebarToggleBtn.setAttribute('aria-pressed', String(!state.sidebarHidden));
+}
+
+sidebarToggleBtn.addEventListener('click', () => {
+  state.sidebarHidden = !state.sidebarHidden;
+  applySidebarVisibility();
+  save();
+});
 
 function maxSidebarWidth() {
   return Math.max(MIN_SIDEBAR_WIDTH, Math.min(520, Math.floor(window.innerWidth * 0.5)));
@@ -1092,6 +1125,7 @@ if (new URLSearchParams(location.search).has(STREAMS_PARAM)) {
 }
 
 applySidebarWidth();
+applySidebarVisibility();
 renderAll();
 
 // Keep avatars and live status fresh while the app is open.
