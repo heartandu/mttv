@@ -376,6 +376,20 @@ const BTN_ACTIVE = 'rounded-md p-1.5 bg-purple-500/15 text-purple-400 transition
 
 // ---------- slot assignment ----------
 
+/** Streams entering single-stream view start audible; manual muting afterwards is allowed. */
+function unmuteForSingle(name) {
+  const entry = entryByName(name);
+  if (!entry || !entry.muted) return;
+  entry.muted = false;
+  if (entry.volume === 0) entry.volume = DEFAULT_VOLUME;
+  const card = cards.get(name);
+  if (card) {
+    applyMute(card);
+    applyVolume(card);
+    updateMuteButton(card);
+  }
+}
+
 function assignToSlot(name, target) {
   if (!Number.isInteger(target) || target < 0 || target >= state.layout) return;
   const source = state.slots.indexOf(name);
@@ -386,6 +400,7 @@ function assignToSlot(name, target) {
   }
   // Otherwise the displaced channel (if any) simply becomes unassigned.
   state.slots[target] = name;
+  if (state.layout === 1) unmuteForSingle(name);
   save();
   renderAll();
 }
@@ -421,6 +436,7 @@ function setLayout(n) {
     state.slots = autoFill(state.slots, state.channels, n);
   }
   state.layout = n;
+  if (n === 1 && state.slots[0]) unmuteForSingle(state.slots[0]);
   save();
   renderAll();
 }
@@ -431,6 +447,7 @@ function toggleFocus(name) {
     state.quadSlots = [...state.slots];
     state.layout = 1;
     state.slots = [name];
+    unmuteForSingle(name);
     save();
     renderAll();
   } else {
@@ -460,6 +477,7 @@ function addChannel(raw) {
   state.channels.push({ name, muted: true, chat: false, volume: DEFAULT_VOLUME, quality: 'auto' });
   const empty = state.slots.indexOf(null);
   if (empty >= 0) state.slots[empty] = name;
+  if (state.layout === 1 && state.slots.includes(name)) unmuteForSingle(name);
   save();
   channelInput.value = '';
   renderAll();
