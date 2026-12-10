@@ -815,19 +815,23 @@ function createCard(entry) {
       // (Twitch.Embed points at embed.twitch.tv, which now serves the full page with chat.)
       // controls:false hides Twitch's own control bar and hover overlays (an undocumented
       // but player-native embed option); playback is driven from the card header instead.
+      // Always start muted: unmuted autoplay is blocked without a prior gesture, which
+      // leaves the player stuck behind Twitch's "click to unmute" overlay where SDK
+      // mute/play commands can't revive it. Audible state is restored on PLAYING below.
       const embed = new Twitch.Player(playerEl, {
         channel: entry.name,
         width: '100%',
         height: '100%',
         parent: PARENT,
         autoplay: true,
-        muted: entry.muted,
+        muted: true,
         controls: false,
       });
       card.embed = embed;
       embed.addEventListener(Twitch.Player.READY, () => {
         card.player = embed.getPlayer();
-        card.player?.setMuted(card.entry.muted);
+        // No setMuted here: unmuting before playback starts re-triggers the
+        // autoplay block. The saved mute state is applied on PLAYING instead.
         applyVolume(card);
         updatePlayButton(card);
         updateMuteButton(card);
@@ -835,8 +839,29 @@ function createCard(entry) {
       });
       embed.addEventListener(Twitch.Player.PLAY, () => updatePlayButton(card));
       embed.addEventListener(Twitch.Player.PAUSE, () => updatePlayButton(card));
+      // Safety net: if the browser refuses audible playback anyway, fall back to
+      // muted so the card controls keep working, and tell the user how to retry.
+      embed.addEventListener(Twitch.Player.PLAYBACK_BLOCKED, () => {
+        if (!cards.has(entry.name)) return; // unassigned meanwhile
+        const wasUnmuted = !card.entry.muted;
+        card.entry.muted = true;
+        applyMute(card);
+        // Retry once as muted; skip when already muted to avoid a block/play loop.
+        if (wasUnmuted) card.player?.play();
+        updateMuteButton(card);
+        updateMuteAllButton();
+        save();
+        showHint(
+          wasUnmuted
+            ? `${entry.name}: browser blocked sound — press unmute to retry`
+            : `${entry.name}: playback blocked — click the player to start`,
+        );
+      });
       // Qualities are only known once playback starts; restore the saved choice then.
       embed.addEventListener(Twitch.Player.PLAYING, () => {
+        // Playback is running (muted) — unmuting an already-playing video is
+        // allowed without a gesture inside the iframe, so restore audio now.
+        applyMute(card);
         updatePlayButton(card);
         updateQualitySelect(card);
         applyQuality(card);
