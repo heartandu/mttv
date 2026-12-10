@@ -390,6 +390,11 @@ function unmuteForSingle(name) {
   }
 }
 
+/** An open chat panel follows the stream entering single-stream view; closed chat stays closed. */
+function chatForSingle(name) {
+  if (state.chatChannel && state.chatChannel !== name) state.chatChannel = name;
+}
+
 function assignToSlot(name, target) {
   if (!Number.isInteger(target) || target < 0 || target >= state.layout) return;
   const source = state.slots.indexOf(name);
@@ -400,7 +405,10 @@ function assignToSlot(name, target) {
   }
   // Otherwise the displaced channel (if any) simply becomes unassigned.
   state.slots[target] = name;
-  if (state.layout === 1) unmuteForSingle(name);
+  if (state.layout === 1) {
+    unmuteForSingle(name);
+    chatForSingle(name);
+  }
   save();
   renderAll();
 }
@@ -436,7 +444,10 @@ function setLayout(n) {
     state.slots = autoFill(state.slots, state.channels, n);
   }
   state.layout = n;
-  if (n === 1 && state.slots[0]) unmuteForSingle(state.slots[0]);
+  if (n === 1 && state.slots[0]) {
+    unmuteForSingle(state.slots[0]);
+    chatForSingle(state.slots[0]);
+  }
   save();
   renderAll();
 }
@@ -448,6 +459,7 @@ function toggleFocus(name) {
     state.layout = 1;
     state.slots = [name];
     unmuteForSingle(name);
+    chatForSingle(name);
     save();
     renderAll();
   } else {
@@ -477,7 +489,10 @@ function addChannel(raw) {
   state.channels.push({ name, muted: true, chat: false, volume: DEFAULT_VOLUME, quality: 'auto' });
   const empty = state.slots.indexOf(null);
   if (empty >= 0) state.slots[empty] = name;
-  if (state.layout === 1 && state.slots.includes(name)) unmuteForSingle(name);
+  if (state.layout === 1 && state.slots.includes(name)) {
+    unmuteForSingle(name);
+    chatForSingle(name);
+  }
   save();
   channelInput.value = '';
   renderAll();
