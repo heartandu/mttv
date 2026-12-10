@@ -387,7 +387,7 @@ const ICONS = {
 };
 
 const BTN = 'rounded-md p-1.5 text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-zinc-100';
-const BTN_ACTIVE = 'rounded-md p-1.5 bg-purple-500/15 text-purple-400 transition-colors hover:bg-purple-500/25';
+const BTN_ACTIVE = 'rounded-md p-1.5 bg-accent-500/15 text-accent-400 transition-colors hover:bg-accent-500/25';
 
 // ---------- slot assignment ----------
 
@@ -635,7 +635,7 @@ function renderSidebar() {
 function updateLayoutButtons() {
   for (const btn of layoutSelect.querySelectorAll('button')) {
     const active = Number(btn.dataset.layout) === state.layout;
-    btn.className = `grid place-items-center px-2.5 py-1.5 transition-colors ${active ? 'bg-purple-600 text-white' : 'text-zinc-400 hover:bg-zinc-800'
+    btn.className = `grid place-items-center px-2.5 py-1.5 transition-colors ${active ? 'bg-accent-600 text-white' : 'text-zinc-400 hover:bg-zinc-800'
       }`;
     btn.setAttribute('aria-pressed', String(active));
   }
@@ -762,16 +762,16 @@ function createCard(entry) {
       ${ICONS.grip}
       <a href="https://www.twitch.tv/${entry.name}" target="_blank" rel="noopener"
          title="Open ${entry.name} on Twitch"
-         class="truncate text-sm font-semibold transition-colors hover:text-purple-400">${entry.name}</a>
+         class="truncate text-sm font-semibold transition-colors hover:text-accent-400">${entry.name}</a>
       <div class="ml-auto flex shrink-0 items-center gap-1">
         <button type="button" data-action="play" disabled
           class="${BTN} disabled:cursor-default disabled:opacity-40"></button>
         <button type="button" data-action="mute" class="${BTN}"></button>
         <input type="range" data-action="volume" min="0" max="1" step="0.05" value="${entry.volume}" disabled
           title="Volume" aria-label="Volume for ${entry.name}"
-          class="mx-1.5 w-16 shrink-0 cursor-pointer accent-purple-500 disabled:cursor-default disabled:opacity-40">
+          class="mx-1.5 w-16 shrink-0 cursor-pointer accent-accent-500 disabled:cursor-default disabled:opacity-40">
         <select data-action="quality" disabled title="Quality" aria-label="Quality for ${entry.name}"
-          class="mx-1.5 max-w-24 shrink-0 rounded-md border border-zinc-700 bg-zinc-900 py-1 pl-2 pr-6 text-xs text-zinc-300 outline-none focus:border-purple-500 disabled:opacity-40 quality-select">
+          class="mx-1.5 max-w-24 shrink-0 rounded-md border border-zinc-700 bg-zinc-900 py-1 pl-2 pr-6 text-xs text-zinc-300 outline-none focus:border-accent-500 disabled:opacity-40 quality-select">
           <option value="auto">Auto</option>
         </select>
         <span class="mx-1 h-4 w-px shrink-0 bg-zinc-700" aria-hidden="true"></span>
@@ -956,7 +956,7 @@ let resizing = false;
 sidebarResizer.addEventListener('pointerdown', (e) => {
   resizing = true;
   sidebarResizer.setPointerCapture(e.pointerId);
-  sidebarResizer.classList.add('bg-purple-500/60');
+  sidebarResizer.classList.add('bg-accent-500/60');
   document.body.classList.add('select-none', 'cursor-col-resize');
   e.preventDefault();
 });
@@ -969,7 +969,7 @@ function endResize(e) {
   if (!resizing) return;
   resizing = false;
   if (sidebarResizer.hasPointerCapture(e.pointerId)) sidebarResizer.releasePointerCapture(e.pointerId);
-  sidebarResizer.classList.remove('bg-purple-500/60');
+  sidebarResizer.classList.remove('bg-accent-500/60');
   document.body.classList.remove('select-none', 'cursor-col-resize');
   save();
 }
@@ -988,19 +988,19 @@ function wireSlotDrop(el) {
     if (!dragPayload) return;
     e.preventDefault();
     e.dataTransfer.dropEffect = 'move';
-    el.classList.add('ring-2', 'ring-purple-500');
+    el.classList.add('ring-2', 'ring-accent-500');
   });
-  el.addEventListener('dragleave', () => el.classList.remove('ring-2', 'ring-purple-500'));
+  el.addEventListener('dragleave', () => el.classList.remove('ring-2', 'ring-accent-500'));
   el.addEventListener('drop', (e) => {
     e.preventDefault();
-    el.classList.remove('ring-2', 'ring-purple-500');
+    el.classList.remove('ring-2', 'ring-accent-500');
     if (!dragPayload) return;
     assignToSlot(dragPayload.name, Number(el.dataset.slot));
   });
 }
 
 function clearDropHighlights() {
-  for (const el of grid.children) el.classList.remove('ring-2', 'ring-purple-500');
+  for (const el of grid.children) el.classList.remove('ring-2', 'ring-accent-500');
   grid.classList.remove('drag-active');
   clearReorderIndicators();
 }

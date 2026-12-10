@@ -1,5 +1,11 @@
 @import "tailwindcss";
 
+@theme {
+  --color-accent-400: #a477f9;
+  --color-accent-500: #874bf6;
+  --color-accent-600: #793aee;
+}
+
 html {
   color-scheme: dark;
 }
@@ -44,9 +50,9 @@ html {
 
 /* Insertion indicator while reordering the sidebar list (no layout shift). */
 #stream-list li.drop-before {
-  box-shadow: 0 -2px 0 0 #a855f7;
+  box-shadow: 0 -2px 0 0 var(--color-accent-500);
 }
 #stream-list li.drop-after {
-  box-shadow: 0 2px 0 0 #a855f7;
+  box-shadow: 0 2px 0 0 var(--color-accent-500);
 }
 
