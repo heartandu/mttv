@@ -6,6 +6,7 @@
 // so iframes are never re-parented and streams never reload on a swap.
 
 const STORAGE_KEY = 'mttv:v2';
+const STREAMS_PARAM = 'streams';
 const CHANNEL_RE = /^[a-zA-Z0-9_]{3,25}$/;
 const QUALITY_RE = /^[a-zA-Z0-9_]{1,20}$/;
 const DEFAULT_VOLUME = 0.5;
@@ -19,6 +20,7 @@ const addForm = document.getElementById('add-form');
 const channelInput = document.getElementById('channel-input');
 const layoutSelect = document.getElementById('layout-select');
 const muteAllBtn = document.getElementById('mute-all');
+const shareBtn = document.getElementById('share');
 const hintEl = document.getElementById('hint');
 const streamList = document.getElementById('stream-list');
 const sidebar = document.getElementById('sidebar');
@@ -44,12 +46,34 @@ let sortAscending = true; // direction of the next sort-button click
 
 // ---------- persistence ----------
 
+/** Parse `?streams=a,b,c` from a share link; null when absent or no valid names. */
+function channelsFromUrl() {
+  const raw = new URLSearchParams(location.search).get(STREAMS_PARAM);
+  if (raw === null) return null;
+  const channels = [];
+  const seen = new Set();
+  for (const part of raw.split(',')) {
+    const name = parseChannel(part);
+    if (!name || seen.has(name)) continue;
+    seen.add(name);
+    channels.push({ name, muted: true, volume: DEFAULT_VOLUME, quality: 'auto' });
+  }
+  return channels.length ? channels : null;
+}
+
 function loadState() {
   let raw = null;
   try {
     raw = JSON.parse(localStorage.getItem(STORAGE_KEY)) || JSON.parse(localStorage.getItem('mttv:v1'));
   } catch {
     // corrupted storage — fall through to defaults
+  }
+  // A share link's stream list replaces the saved channels. Other settings
+  // (layout, sidebar width) are kept; slot/chat assignments start fresh so
+  // the link's order drives placement.
+  const shared = channelsFromUrl();
+  if (shared) {
+    raw = { ...raw, channels: shared, slots: [], quadSlots: null, chatChannel: null };
   }
   const channels = [];
   const seen = new Set();
@@ -480,6 +504,7 @@ function renderAll() {
   renderChatPanel();
   updateLayoutButtons();
   updateMuteAllButton();
+  updateShareButton();
 }
 
 function renderSlots() {
@@ -574,6 +599,11 @@ function updateMuteAllButton() {
   muteAllBtn.textContent = anyUnmuted ? 'Mute all' : 'Unmute all';
   muteAllBtn.disabled = state.channels.length === 0;
   muteAllBtn.classList.toggle('opacity-40', state.channels.length === 0);
+}
+
+function updateShareButton() {
+  shareBtn.disabled = state.channels.length === 0;
+  shareBtn.classList.toggle('opacity-40', state.channels.length === 0);
 }
 
 function updatePlayButton(card) {
@@ -947,6 +977,25 @@ chatCloseBtn.addEventListener('click', () => {
   renderChatPanel();
 });
 
+// ---------- sharing ----------
+
+/** Link that restores the current stream list on any mttv instance. */
+function shareLink() {
+  const url = new URL(location.origin + location.pathname);
+  url.searchParams.set(STREAMS_PARAM, state.channels.map((c) => c.name).join(','));
+  return url.toString();
+}
+
+shareBtn.addEventListener('click', async () => {
+  const link = shareLink();
+  try {
+    await navigator.clipboard.writeText(link);
+    showHint('Share link copied to clipboard');
+  } catch {
+    showHint(`Couldn't copy automatically — link: ${link}`);
+  }
+});
+
 sortStreamsBtn.addEventListener('click', () => {
   state.channels.sort((a, b) =>
     sortAscending ? a.name.localeCompare(b.name) : b.name.localeCompare(a.name),
@@ -974,6 +1023,15 @@ window.addEventListener('resize', () => {
 });
 
 // ---------- init ----------
+
+// Consume a share link once: persist the imported streams, then drop the query
+// params so later reloads keep the user's edits instead of re-importing.
+if (new URLSearchParams(location.search).has(STREAMS_PARAM)) {
+  save();
+  const url = new URL(location.href);
+  url.searchParams.delete(STREAMS_PARAM);
+  history.replaceState(null, '', url);
+}
 
 applySidebarWidth();
 renderAll();
