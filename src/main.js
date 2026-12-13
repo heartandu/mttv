@@ -19,6 +19,7 @@ const grid = document.getElementById('grid');
 const addForm = document.getElementById('add-form');
 const channelInput = document.getElementById('channel-input');
 const layoutSelect = document.getElementById('layout-select');
+const pauseAllBtn = document.getElementById('pause-all');
 const muteAllBtn = document.getElementById('mute-all');
 const shareBtn = document.getElementById('share');
 const hintEl = document.getElementById('hint');
@@ -234,7 +235,7 @@ function applyVolume(card) {
 // Twitch's own API needs OAuth; ivr.fi is a public CORS-enabled mirror that
 // returns the profile image (`logo`) and live stream info in one request.
 const INFO_REFRESH_MS = 60_000;
-/** name -> { avatar: string|null, online: boolean, at: number } */
+/** name -> { avatar: string|null, online: boolean, viewers: number|null, startedAt: number|null, at: number } */
 const channelInfo = new Map();
 /** name -> in-flight fetch promise (dedupes concurrent requests) */
 const infoPending = new Map();
@@ -249,14 +250,24 @@ function fetchChannelInfo(name) {
       const res = await fetch(`https://api.ivr.fi/v2/twitch/user?login=${encodeURIComponent(name)}`);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const [user] = await res.json();
+      const stream = user?.stream;
+      const startedAt = stream?.createdAt ? Date.parse(stream.createdAt) : NaN;
       info = {
         avatar: typeof user?.logo === 'string' && user.logo ? user.logo : null,
-        online: user?.stream?.type === 'live',
+        online: stream?.type === 'live',
+        viewers: Number.isFinite(stream?.viewersCount) ? stream.viewersCount : null,
+        startedAt: Number.isFinite(startedAt) ? startedAt : null,
         at: Date.now(),
       };
     } catch {
       // API unavailable — keep whatever we knew before (or nothing).
-      info = { avatar: cached?.avatar ?? null, online: cached?.online ?? false, at: Date.now() };
+      info = {
+        avatar: cached?.avatar ?? null,
+        online: cached?.online ?? false,
+        viewers: cached?.viewers ?? null,
+        startedAt: cached?.startedAt ?? null,
+        at: Date.now(),
+      };
     }
     channelInfo.set(name, info);
     infoPending.delete(name);
@@ -294,12 +305,160 @@ function paintAvatar(el, name) {
   }
 }
 
-/** Fetch (or reuse cached) info, then update the sidebar row if it still exists. */
+/** Fetch (or reuse cached) info, then update the sidebar row and card stats if they still exist. */
 function refreshChannelInfo(name) {
   return fetchChannelInfo(name).then(() => {
     const el = streamList.querySelector(`li[data-channel="${name}"] [data-part="avatar"]`);
     if (el) paintAvatar(el, name);
+    const card = cards.get(name);
+    if (card) paintCardStats(card);
   });
+}
+
+// ---------- card stats (viewers + uptime) ----------
+
+const viewersFmt = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 });
+const viewersFullFmt = new Intl.NumberFormat('en');
+
+/** Hidden span used to measure the inline stats width even while they are collapsed to an icon. */
+const statsMeasurer = document.createElement('span');
+statsMeasurer.className = 'invisible absolute whitespace-nowrap text-xs';
+document.body.appendChild(statsMeasurer);
+
+function formatUptime(ms) {
+  const mins = Math.max(0, Math.floor(ms / 60_000));
+  const d = Math.floor(mins / 1440);
+  const h = Math.floor((mins % 1440) / 60);
+  const m = mins % 60;
+  if (d) return `${d}d ${h}h`;
+  if (h) return `${h}h ${m}m`;
+  return `${m}m`;
+}
+
+/** Stats pictograms, sized to sit inline with text-xs values. */
+const statIcon = (paths) =>
+  `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" class="h-3.5 w-3.5 shrink-0">${paths}</svg>`;
+const STAT_ICONS = {
+  uptime: statIcon('<circle cx="12" cy="12" r="9"/><path stroke-linecap="round" stroke-linejoin="round" d="M12 7v5l3 3"/>'),
+};
+
+/** Stats as pictogram + value pairs ('' when offline or nothing is known yet —
+    offline streams get no inline stats and no tooltip).
+    Compact numbers for the header inline stats, full numbers for the tooltip. */
+function statsMarkup(name, compact) {
+  const info = channelInfo.get(name);
+  if (!info?.online) return '';
+  const groups = [];
+  if (info.viewers !== null) {
+    const fmt = compact ? viewersFmt : viewersFullFmt;
+    groups.push(fmt.format(info.viewers));
+  }
+  if (info.startedAt) {
+    groups.push(
+      `<span class="flex items-center gap-1">${STAT_ICONS.uptime}${formatUptime(Date.now() - info.startedAt)}</span>`,
+    );
+  }
+  if (!groups.length) return '';
+  return `<span class="flex items-center gap-1.5">${groups.join('')}</span>`;
+}
+
+/** Shared tooltip for the collapsed stats icon. Fixed-positioned on the body so the
+    card's overflow-hidden (and the player iframe below it) can never clip it. */
+const statsTip = document.createElement('div');
+statsTip.className =
+  'pointer-events-none fixed z-50 hidden whitespace-nowrap rounded-md border border-zinc-700 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-200 shadow-lg';
+document.body.appendChild(statsTip);
+let statsTipFor = null; // channel whose stats the tooltip currently shows
+
+function showStatsTip(card) {
+  // Offline/unknown channels have no stats markup, hence no tooltip.
+  const markup = statsMarkup(card.entry.name, false);
+  if (!markup) return;
+  statsTipFor = card.entry.name;
+  statsTip.innerHTML = markup;
+  statsTip.classList.remove('hidden');
+  positionStatsTip(card);
+}
+
+function hideStatsTip() {
+  statsTipFor = null;
+  statsTip.classList.add('hidden');
+}
+
+/** Anchor below the status pictogram, right-aligned to it, clamped to the viewport edges. */
+function positionStatsTip(card) {
+  const rect = card.el.querySelector('[data-part="status"]').getBoundingClientRect();
+  const margin = 8;
+  const left = clamp(
+    rect.right - statsTip.offsetWidth,
+    margin,
+    window.innerWidth - statsTip.offsetWidth - margin,
+  );
+  let top = rect.bottom + 6;
+  if (top + statsTip.offsetHeight > window.innerHeight - margin) {
+    top = rect.top - statsTip.offsetHeight - 6; // flip above when there is no room below
+  }
+  statsTip.style.left = `${left}px`;
+  statsTip.style.top = `${top}px`;
+}
+
+/** Always-visible online/offline dot beside the stream name: red live, grey offline. */
+function paintCardStatus(card) {
+  const btn = card.el.querySelector('[data-part="status"]');
+  const online = channelInfo.get(card.entry.name)?.online === true;
+  btn.innerHTML = ICONS.dot;
+  btn.className = `grid shrink-0 place-items-center rounded p-0.5 transition-colors ${
+    online ? 'text-red-500 hover:text-red-400' : 'text-zinc-600 hover:text-zinc-400'
+  }`;
+  btn.setAttribute('aria-label', online ? 'Online' : 'Offline');
+}
+
+/** Fill the inline stats (and the open tooltip, if any) from the cached channel info. */
+function paintCardStats(card) {
+  const name = card.entry.name;
+  paintCardStatus(card);
+  card.el.querySelector('[data-part="stats-text"]').innerHTML = statsMarkup(name, true);
+  if (statsTipFor === name) {
+    statsTip.innerHTML = statsMarkup(name, false);
+    positionStatsTip(card);
+  }
+  updateStatsLayout(card);
+}
+
+/** Show the stats inline when they fit beside the full name and the status pictogram;
+    otherwise only the pictogram remains (it carries the stats tooltip on hover). */
+function updateStatsLayout(card) {
+  const header = card.el.querySelector('[data-part="header"]');
+  const statsEl = card.el.querySelector('[data-part="stats"]');
+  const textEl = card.el.querySelector('[data-part="stats-text"]');
+  const markup = textEl.innerHTML;
+  let inline = false;
+  if (markup) {
+    const style = getComputedStyle(header);
+    const gaps = parseFloat(style.columnGap) * (header.children.length - 1);
+    const padding = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
+    // Mirror the inline markup (pictograms included) to measure its natural width.
+    statsMeasurer.innerHTML = markup;
+    // Natural widths: scrollWidth reports the full name even while it is truncated.
+    // getBoundingClientRect for the grip: SVG elements have no offsetWidth.
+    const needed =
+      header.firstElementChild.getBoundingClientRect().width + // grip icon
+      header.querySelector('a').scrollWidth +
+      card.el.querySelector('[data-part="status"]').offsetWidth +
+      statsMeasurer.offsetWidth +
+      card.el.querySelector('[data-part="controls"]').offsetWidth +
+      gaps +
+      padding;
+    inline = header.clientWidth >= needed;
+  }
+  statsEl.classList.toggle('hidden', !inline);
+  statsEl.classList.toggle('flex', inline);
+  textEl.classList.toggle('hidden', !inline);
+  if (statsTipFor === card.entry.name) {
+    // Went offline (or still unknown) while open — drop the tooltip; otherwise re-anchor.
+    if (!markup) hideStatsTip();
+    else positionStatsTip(card);
+  }
 }
 
 // ---------- quality ----------
@@ -375,6 +534,7 @@ const ICONS = {
     '<path stroke-linecap="round" stroke-linejoin="round" d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5Z"/>',
   ),
   close: svg('<path stroke-linecap="round" d="M6 6l12 12M18 6 6 18"/>'),
+  dot: svg('<circle cx="12" cy="12" r="6" fill="currentColor" stroke="none"/>'),
   eject: svg('<path stroke-linecap="round" stroke-linejoin="round" d="M12 4l8 9H4l8-9Z"/><path stroke-linecap="round" d="M5 17h14"/>'),
   focus: svg('<path stroke-linecap="round" stroke-linejoin="round" d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/>'),
   unfocus: svg('<path stroke-linecap="round" stroke-linejoin="round" d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5"/>'),
@@ -558,6 +718,7 @@ function renderAll() {
   renderSidebar();
   renderChatPanel();
   updateLayoutButtons();
+  updatePauseAllButton();
   updateMuteAllButton();
   updateShareButton();
 }
@@ -566,6 +727,8 @@ function renderSlots() {
   // Drop cards for channels that are no longer assigned (stops their playback).
   for (const [name, card] of cards) {
     if (!state.slots.includes(name)) {
+      if (statsTipFor === name) hideStatsTip();
+      card.ro?.disconnect();
       card.el.remove();
       cards.delete(name);
     }
@@ -648,11 +811,27 @@ function updateLayoutButtons() {
   }
 }
 
+/** Like the mute-all button: icon reflects the visible streams' state, title the action. */
+function updatePauseAllButton() {
+  const playable = [...cards.values()].filter((c) => c.player);
+  const anyPlaying = playable.some((c) => !c.paused);
+  const label = anyPlaying ? 'Pause all' : 'Play all';
+  pauseAllBtn.innerHTML = anyPlaying ? ICONS.pause : ICONS.play;
+  pauseAllBtn.title = label;
+  pauseAllBtn.setAttribute('aria-label', label);
+  pauseAllBtn.disabled = playable.length === 0;
+  pauseAllBtn.classList.toggle('opacity-40', playable.length === 0);
+}
+
+/** Like the per-card mute buttons: icon reflects the visible streams' state, title the action. */
 function updateMuteAllButton() {
-  const anyUnmuted = state.channels.some((c) => !c.muted);
-  muteAllBtn.textContent = anyUnmuted ? 'Mute all' : 'Unmute all';
-  muteAllBtn.disabled = state.channels.length === 0;
-  muteAllBtn.classList.toggle('opacity-40', state.channels.length === 0);
+  const anyUnmuted = [...cards.values()].some((c) => !c.entry.muted);
+  const label = anyUnmuted ? 'Mute all' : 'Unmute all';
+  muteAllBtn.innerHTML = anyUnmuted ? ICONS.volume : ICONS.muted;
+  muteAllBtn.title = label;
+  muteAllBtn.setAttribute('aria-label', label);
+  muteAllBtn.disabled = cards.size === 0;
+  muteAllBtn.classList.toggle('opacity-40', cards.size === 0);
 }
 
 function updateShareButton() {
@@ -662,10 +841,11 @@ function updateShareButton() {
 
 function updatePlayButton(card) {
   const btn = card.el.querySelector('[data-action="play"]');
-  const paused = card.player?.isPaused() ?? false;
+  const paused = card.player ? card.paused : false;
   btn.innerHTML = paused ? ICONS.play : ICONS.pause;
   btn.title = paused ? 'Play' : 'Pause';
   btn.disabled = !card.player;
+  updatePauseAllButton();
 }
 
 function updateFocusButton(card) {
@@ -729,8 +909,12 @@ function renderChatPanel() {
 
 function togglePlay(card) {
   if (!card.player) return;
-  if (card.player.isPaused()) card.player.play();
-  else card.player.pause();
+  // Flip the tracked state up front (like toggleMute) so icons react immediately;
+  // PLAY/PAUSE events confirm or correct it.
+  card.paused = !card.paused;
+  if (card.paused) card.player.pause();
+  else card.player.play();
+  updatePlayButton(card);
 }
 
 function toggleMute(card) {
@@ -770,7 +954,12 @@ function createCard(entry) {
       <a href="https://www.twitch.tv/${entry.name}" target="_blank" rel="noopener"
          title="Open ${entry.name} on Twitch"
          class="truncate text-sm font-semibold transition-colors hover:text-accent-400">${entry.name}</a>
-      <div class="ml-auto flex shrink-0 items-center gap-1">
+      <button type="button" data-part="status" aria-label="Offline"
+        class="grid shrink-0 place-items-center rounded p-0.5 text-zinc-600 transition-colors hover:text-zinc-400"></button>
+      <span data-part="stats" class="hidden shrink-0 items-center">
+        <span data-part="stats-text" class="hidden whitespace-nowrap text-xs text-zinc-400"></span>
+      </span>
+      <div data-part="controls" class="ml-auto flex shrink-0 items-center gap-1">
         <button type="button" data-action="play" disabled
           class="${BTN} disabled:cursor-default disabled:opacity-40"></button>
         <button type="button" data-action="mute" class="${BTN}"></button>
@@ -794,7 +983,7 @@ function createCard(entry) {
     </div>`;
   grid.appendChild(el);
 
-  const card = { el, entry, embed: null, player: null, iframe: null };
+  const card = { el, entry, embed: null, player: null, iframe: null, paused: false };
   cards.set(entry.name, card);
 
   el.querySelector('[data-action="play"]').addEventListener('click', () => togglePlay(card));
@@ -815,8 +1004,20 @@ function createCard(entry) {
   updateMuteButton(card);
   updateChatButton(card);
   updateQualitySelect(card);
+  paintCardStats(card);
+
+  const statusBtn = el.querySelector('[data-part="status"]');
+  statusBtn.addEventListener('pointerenter', () => showStatsTip(card));
+  statusBtn.addEventListener('pointerleave', hideStatsTip);
+  statusBtn.addEventListener('focus', () => showStatsTip(card));
+  statusBtn.addEventListener('blur', hideStatsTip);
 
   const header = el.querySelector('[data-part="header"]');
+  // Re-check inline stats vs info icon whenever the header or the controls resize
+  // (window/sidebar resizes, quality select changing width, …).
+  card.ro = new ResizeObserver(() => updateStatsLayout(card));
+  card.ro.observe(header);
+  card.ro.observe(el.querySelector('[data-part="controls"]'));
   // dragstart targets the header itself, so remember where the pointer went down
   // to keep slider/select interactions from dragging the card.
   let dragFromControl = false;
@@ -866,6 +1067,7 @@ function createCard(entry) {
       card.embed = embed;
       embed.addEventListener(Twitch.Player.READY, () => {
         card.player = embed.getPlayer();
+        card.paused = card.player.isPaused();
         // No setMuted here: unmuting before playback starts re-triggers the
         // autoplay block. The saved mute state is applied on PLAYING instead.
         applyVolume(card);
@@ -873,17 +1075,25 @@ function createCard(entry) {
         updateMuteButton(card);
         updateQualitySelect(card);
       });
-      embed.addEventListener(Twitch.Player.PLAY, () => updatePlayButton(card));
-      embed.addEventListener(Twitch.Player.PAUSE, () => updatePlayButton(card));
+      embed.addEventListener(Twitch.Player.PLAY, () => {
+        card.paused = false;
+        updatePlayButton(card);
+      });
+      embed.addEventListener(Twitch.Player.PAUSE, () => {
+        card.paused = true;
+        updatePlayButton(card);
+      });
       // Safety net: if the browser refuses audible playback anyway, fall back to
       // muted so the card controls keep working, and tell the user how to retry.
       embed.addEventListener(Twitch.Player.PLAYBACK_BLOCKED, () => {
         if (!cards.has(entry.name)) return; // unassigned meanwhile
         const wasUnmuted = !card.entry.muted;
         card.entry.muted = true;
+        card.paused = true;
         applyMute(card);
         // Retry once as muted; skip when already muted to avoid a block/play loop.
         if (wasUnmuted) card.player?.play();
+        updatePlayButton(card);
         updateMuteButton(card);
         updateMuteAllButton();
         save();
@@ -897,6 +1107,7 @@ function createCard(entry) {
       embed.addEventListener(Twitch.Player.PLAYING, () => {
         // Playback is running (muted) — unmuting an already-playing video is
         // allowed without a gesture inside the iframe, so restore audio now.
+        card.paused = false;
         applyMute(card);
         updatePlayButton(card);
         updateQualitySelect(card);
@@ -1087,8 +1298,22 @@ for (const btn of layoutSelect.querySelectorAll('button')) {
   btn.addEventListener('click', () => setLayout(Number(btn.dataset.layout)));
 }
 
+pauseAllBtn.addEventListener('click', () => {
+  const playable = [...cards.values()].filter((c) => c.player);
+  // Any visible stream playing → pause them all; otherwise start them all.
+  const pause = playable.some((c) => !c.paused);
+  for (const card of playable) {
+    card.paused = pause;
+    if (pause) card.player.pause();
+    else card.player.play();
+    updatePlayButton(card);
+  }
+  updatePauseAllButton();
+});
+
 muteAllBtn.addEventListener('click', () => {
-  const mute = state.channels.some((c) => !c.muted);
+  // Decide from the visible streams only — off-screen channels must not flip the action.
+  const mute = [...cards.values()].some((c) => !c.entry.muted);
   for (const card of cards.values()) {
     card.entry.muted = mute;
     applyMute(card);
