@@ -76,7 +76,15 @@ function loadState() {
   // the link's order drives placement.
   const shared = channelsFromUrl();
   if (shared) {
-    raw = { ...raw, channels: shared, slots: [], quadSlots: null, chatChannel: null };
+    // Seed slots from the link's order (trimmed to the layout below) so a
+    // shared link still shows its streams; reloads keep empty slots empty.
+    raw = {
+      ...raw,
+      channels: shared,
+      slots: shared.map((c) => c.name),
+      quadSlots: null,
+      chatChannel: null,
+    };
   }
   const channels = [];
   const seen = new Set();
@@ -98,11 +106,9 @@ function loadState() {
   // The 2-stream layout was removed; migrate it (and old column counts) to 1 or 4.
   const saved = Number(raw?.layout ?? raw?.cols);
   const layout = saved === 1 ? 1 : 4;
-  const slots = Array.isArray(raw?.slots)
-    ? [...new Set(raw.slots.filter((n) => typeof n === 'string' && seen.has(n)))]
-    : [];
+  const slots = Array.isArray(raw?.slots) ? sanitizeSlots(raw.slots, seen) : [];
   const quadSlots = Array.isArray(raw?.quadSlots)
-    ? [...new Set(raw.quadSlots.filter((n) => typeof n === 'string' && seen.has(n)))].slice(0, 4)
+    ? sanitizeSlots(raw.quadSlots, seen).slice(0, 4)
     : null;
   const sidebarWidth = clamp(
     Number(raw?.sidebarWidth) || DEFAULT_SIDEBAR_WIDTH,
@@ -121,7 +127,7 @@ function loadState() {
   return {
     layout,
     channels,
-    slots: autoFill(slots, channels, layout),
+    slots: normalizeSlots(slots, layout),
     chatChannel,
     quadSlots,
     sidebarWidth,
@@ -137,16 +143,22 @@ function clamp(n, min, max) {
   return Math.min(max, Math.max(min, n));
 }
 
-/** Trim/pad slots to the layout size, filling empty slots with unassigned channels in list order. */
-function autoFill(slots, channels, layout) {
+/** Trim/pad slots to the layout size; empty slots stay empty. */
+function normalizeSlots(slots, layout) {
   const arr = slots.slice(0, layout);
   while (arr.length < layout) arr.push(null);
-  for (const c of channels) {
-    const empty = arr.indexOf(null);
-    if (empty === -1) break;
-    if (!arr.includes(c.name)) arr[empty] = c.name;
-  }
   return arr;
+}
+
+/** Validate saved slot entries in place: unknown names and duplicates become
+    null (first occurrence wins), so empty gaps keep their positions on reload. */
+function sanitizeSlots(raw, known) {
+  const seen = new Set();
+  return raw.map((n) => {
+    if (typeof n !== 'string' || !known.has(n) || seen.has(n)) return null;
+    seen.add(n);
+    return n;
+  });
 }
 
 function entryByName(name) {
@@ -620,10 +632,10 @@ function setLayout(n) {
   // Remember the quad arrangement so it can be restored when switching back.
   if (state.layout === 4 && n === 1) state.quadSlots = [...state.slots];
   if (n === 4 && state.quadSlots) {
-    state.slots = autoFill(state.quadSlots, state.channels, 4);
+    state.slots = normalizeSlots(state.quadSlots, 4);
     state.quadSlots = null;
   } else {
-    state.slots = autoFill(state.slots, state.channels, n);
+    state.slots = normalizeSlots(state.slots, n);
   }
   state.layout = n;
   if (n === 1 && state.slots[0]) {
