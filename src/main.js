@@ -377,8 +377,10 @@ function statsMarkup(name, compact) {
 /** Shared tooltip for the collapsed stats icon. Fixed-positioned on the body so the
     card's overflow-hidden (and the player iframe below it) can never clip it. */
 const statsTip = document.createElement('div');
+// No box-shadow: its ink overflow would reach past the header into the player
+// iframe, which Twitch's visibility check counts as obscuring the embed (pause).
 statsTip.className =
-  'pointer-events-none fixed z-50 hidden whitespace-nowrap rounded-md border border-zinc-700 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-200 shadow-lg';
+  'pointer-events-none fixed z-50 hidden whitespace-nowrap rounded-md border border-zinc-700 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-200';
 document.body.appendChild(statsTip);
 let statsTipFor = null; // channel whose stats the tooltip currently shows
 
@@ -397,8 +399,11 @@ function hideStatsTip() {
   statsTip.classList.add('hidden');
 }
 
-/** Anchor below the status pictogram, right-aligned to it, clamped to the viewport edges. */
+/** Anchor inside the header band, right-aligned to the status pictogram and clamped
+    to the viewport edges. The tooltip must never overlap a player iframe: Twitch
+    pauses non-user-started embeds whose video is obscured, even briefly. */
 function positionStatsTip(card) {
+  const headerRect = card.el.querySelector('[data-part="header"]').getBoundingClientRect();
   const rect = card.el.querySelector('[data-part="status"]').getBoundingClientRect();
   const margin = 8;
   const left = clamp(
@@ -406,10 +411,9 @@ function positionStatsTip(card) {
     margin,
     window.innerWidth - statsTip.offsetWidth - margin,
   );
-  let top = rect.bottom + 6;
-  if (top + statsTip.offsetHeight > window.innerHeight - margin) {
-    top = rect.top - statsTip.offsetHeight - 6; // flip above when there is no room below
-  }
+  // Centered on the header (the tooltip is shorter than the header), so it can
+  // spill onto neither the player below nor the row above.
+  const top = headerRect.top + (headerRect.height - statsTip.offsetHeight) / 2;
   statsTip.style.left = `${left}px`;
   statsTip.style.top = `${top}px`;
 }
@@ -1044,12 +1048,14 @@ function createCard(entry) {
     dragPayload = { name: entry.name };
     e.dataTransfer.setData('text/plain', entry.name);
     e.dataTransfer.effectAllowed = 'move';
-    el.classList.add('opacity-50');
+    // Dim only the header: fading the whole card would lower the iframe's
+    // effective opacity, which Twitch treats as an obscured embed and pauses.
+    header.classList.add('opacity-50');
     grid.classList.add('drag-active');
   });
   header.addEventListener('dragend', () => {
     dragPayload = null;
-    el.classList.remove('opacity-50');
+    header.classList.remove('opacity-50');
     clearDropHighlights();
   });
   wireSlotDrop(el);

@@ -40,12 +40,11 @@ html {
   border: 0;
 }
 
-/* Iframes swallow drag events; while a drag is in progress, cover them so
-   the whole card acts as a drop target. */
-#grid.drag-active .player::after {
-  content: "";
-  position: absolute;
-  inset: 0;
+/* Iframes swallow drag events; while a drag is in progress, let events pass
+   through them so the whole card acts as a drop target. (Covering the player
+   with an overlay would obscure the embed and make Twitch pause the stream.) */
+#grid.drag-active .player iframe {
+  pointer-events: none;
 }
 
 /* Insertion indicator while reordering the sidebar list (no layout shift). */
