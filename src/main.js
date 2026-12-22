@@ -549,6 +549,9 @@ const ICONS = {
   muted: svg(
     '<path stroke-linecap="round" stroke-linejoin="round" d="M11 5 6 9H3v6h3l5 4V5Z"/><path stroke-linecap="round" d="m16 9 5 6m0-6-5 6"/>',
   ),
+  solo: svg(
+    '<path stroke-linecap="round" stroke-linejoin="round" d="M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a9 9 0 0 1 18 0v7a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3"/>',
+  ),
   chat: svg(
     '<path stroke-linecap="round" stroke-linejoin="round" d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5Z"/>',
   ),
@@ -852,6 +855,9 @@ function updateMuteAllButton() {
   muteAllBtn.setAttribute('aria-label', label);
   muteAllBtn.disabled = cards.size === 0;
   muteAllBtn.classList.toggle('opacity-40', cards.size === 0);
+  // Solo state depends on every card's mute flag — refresh all solo buttons here,
+  // at the one place that already runs on any global mute/layout change.
+  for (const card of cards.values()) updateSoloButton(card);
 }
 
 function updateShareButton() {
@@ -887,6 +893,23 @@ function updateMuteButton(card) {
   btn.title = (card.entry.muted ? 'Unmute' : 'Mute') + key;
   btn.setAttribute('aria-pressed', String(!card.entry.muted));
   updateVolumeSlider(card);
+}
+
+/** Solo button: highlighted while this card is the only audible one; quad view only
+    (in single view the mute button already covers it, and 1–4 are no-ops there). */
+function updateSoloButton(card) {
+  const btn = card.el.querySelector('[data-action="solo"]');
+  const quad = state.layout === 4;
+  const soloed = quad && isSoloed(card);
+  // Slot number is known once placed (renderSlots); skip the hint before that.
+  const slot = Number(card.el.dataset.slot);
+  const key = quad && Number.isInteger(slot) ? ` (${slot + 1})` : '';
+  btn.innerHTML = ICONS.solo;
+  btn.className = `${soloed ? BTN_ACTIVE : BTN} disabled:cursor-default`;
+  btn.title = quad ? (soloed ? 'Unsolo (mute)' : 'Solo audio') + key : 'Solo audio (quad view only)';
+  btn.setAttribute('aria-pressed', String(soloed));
+  btn.disabled = !quad;
+  btn.classList.toggle('opacity-40', !quad);
 }
 
 function updateVolumeSlider(card) {
@@ -989,15 +1012,15 @@ function setVolume(card, value) {
   save();
 }
 
-/** Keyboard 1–4 in quad view: solo a slot's audio (mute the rest).
-    Pressing the same slot again while it is solo'd mutes it too. */
-function soloSlot(index) {
-  if (state.layout !== 4) return;
-  const name = state.slots[index];
-  const card = name && cards.get(name);
-  if (!card) return;
-  const soloed =
-    !card.entry.muted && [...cards.values()].every((c) => c === card || c.entry.muted);
+/** A card is solo'd when it is audible and every other visible card is muted. */
+function isSoloed(card) {
+  return !card.entry.muted && [...cards.values()].every((c) => c === card || c.entry.muted);
+}
+
+/** Solo a card's audio (mute the rest); activating it again while solo'd mutes it too.
+    Shared by the per-card solo button and the 1–4 keys. */
+function toggleSolo(card) {
+  const soloed = isSoloed(card);
   for (const c of cards.values()) {
     const mute = c === card ? soloed : true;
     if (c.entry.muted === mute) continue;
@@ -1012,6 +1035,14 @@ function soloSlot(index) {
   }
   save();
   updateMuteAllButton();
+}
+
+/** Keyboard 1–4 in quad view: solo that slot's audio. */
+function soloSlot(index) {
+  if (state.layout !== 4) return;
+  const name = state.slots[index];
+  const card = name && cards.get(name);
+  if (card) toggleSolo(card);
 }
 
 function createCard(entry) {
@@ -1036,6 +1067,7 @@ function createCard(entry) {
         <input type="range" data-action="volume" min="0" max="1" step="0.05" value="${entry.volume}" disabled
           title="Volume" aria-label="Volume for ${entry.name}"
           class="mx-1.5 w-16 shrink-0 cursor-pointer accent-accent-500 disabled:cursor-default disabled:opacity-40">
+        <button type="button" data-action="solo" class="${BTN} disabled:cursor-default"></button>
         <select data-action="quality" disabled title="Quality" aria-label="Quality for ${entry.name}"
           class="mx-1.5 max-w-24 shrink-0 rounded-md border border-zinc-700 bg-zinc-900 py-1 pl-2 pr-6 text-xs text-zinc-300 outline-none focus:border-accent-500 disabled:opacity-40 quality-select">
           <option value="auto">Auto</option>
@@ -1059,6 +1091,7 @@ function createCard(entry) {
   el.querySelector('[data-action="play"]').addEventListener('click', () => togglePlay(card));
   el.querySelector('[data-action="focus"]').addEventListener('click', () => toggleFocus(entry.name));
   el.querySelector('[data-action="mute"]').addEventListener('click', () => toggleMute(card));
+  el.querySelector('[data-action="solo"]').addEventListener('click', () => toggleSolo(card));
   el.querySelector('[data-action="chat"]').addEventListener('click', () => toggleChat(entry.name));
   el.querySelector('[data-action="eject"]').addEventListener('click', () => unassign(entry.name));
   const volumeSlider = el.querySelector('[data-action="volume"]');
@@ -1072,6 +1105,7 @@ function createCard(entry) {
   updatePlayButton(card);
   updateFocusButton(card);
   updateMuteButton(card);
+  updateSoloButton(card);
   updateChatButton(card);
   updateQualitySelect(card);
   paintCardStats(card);
