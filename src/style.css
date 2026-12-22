@@ -47,6 +47,11 @@ html {
   pointer-events: none;
 }
 
+/* Key chips in the shortcuts dialog. */
+.kbd {
+  @apply inline-block min-w-6 rounded border border-zinc-600 bg-zinc-800 px-1.5 py-0.5 text-center font-mono text-xs text-zinc-200;
+}
+
 /* Insertion indicator while reordering the sidebar list (no layout shift). */
 #stream-list li.drop-before {
   box-shadow: 0 -2px 0 0 var(--color-accent-500);

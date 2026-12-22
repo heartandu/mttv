@@ -35,6 +35,9 @@ const sidebarResizer = document.getElementById('sidebar-resizer');
 const sidebarToggleBtn = document.getElementById('sidebar-toggle');
 const sortStreamsBtn = document.getElementById('sort-streams');
 const fullscreenBtn = document.getElementById('fullscreen-toggle');
+const helpBtn = document.getElementById('help-toggle');
+const helpModal = document.getElementById('help-modal');
+const helpCloseBtn = document.getElementById('help-close');
 
 /** @type {{layout: number, channels: {name: string, muted: boolean, volume: number, quality: string}[], slots: (string|null)[], chatChannel: string|null, quadSlots: (string|null)[]|null, sidebarWidth: number, sidebarHidden: boolean}} */
 let state = loadState();
@@ -763,6 +766,7 @@ function renderSlots() {
       card.el.style.gridColumn = String(col);
       card.el.dataset.slot = String(i);
       updateFocusButton(card);
+      updateMuteButton(card);
     } else {
       const ph = document.createElement('div');
       ph.className =
@@ -833,7 +837,7 @@ function updatePauseAllButton() {
   const anyPlaying = playable.some((c) => !c.paused);
   const label = anyPlaying ? 'Pause all' : 'Play all';
   pauseAllBtn.innerHTML = anyPlaying ? ICONS.pause : ICONS.play;
-  pauseAllBtn.title = label;
+  pauseAllBtn.title = `${label} (K)`;
   pauseAllBtn.setAttribute('aria-label', label);
   pauseAllBtn.disabled = playable.length === 0;
   pauseAllBtn.classList.toggle('opacity-40', playable.length === 0);
@@ -844,7 +848,7 @@ function updateMuteAllButton() {
   const anyUnmuted = [...cards.values()].some((c) => !c.entry.muted);
   const label = anyUnmuted ? 'Mute all' : 'Unmute all';
   muteAllBtn.innerHTML = anyUnmuted ? ICONS.volume : ICONS.muted;
-  muteAllBtn.title = label;
+  muteAllBtn.title = `${label} (M)`;
   muteAllBtn.setAttribute('aria-label', label);
   muteAllBtn.disabled = cards.size === 0;
   muteAllBtn.classList.toggle('opacity-40', cards.size === 0);
@@ -867,14 +871,20 @@ function updatePlayButton(card) {
 function updateFocusButton(card) {
   const btn = card.el.querySelector('[data-action="focus"]');
   const single = state.layout === 1;
+  // Slot number is known once placed (renderSlots); skip the hint before that.
+  const slot = Number(card.el.dataset.slot);
+  const key = Number.isInteger(slot) ? ` (Ctrl+${slot + 1})` : '';
   btn.innerHTML = single ? ICONS.unfocus : ICONS.focus;
-  btn.title = single ? 'Back to 4 streams' : 'Focus (single stream)';
+  btn.title = (single ? 'Back to 4 streams' : 'Focus (single stream)') + key;
 }
 
 function updateMuteButton(card) {
   const btn = card.el.querySelector('[data-action="mute"]');
+  // Slot number is known once placed (renderSlots); skip the hint before that.
+  const slot = Number(card.el.dataset.slot);
+  const key = Number.isInteger(slot) ? ` (Shift+${slot + 1})` : '';
   btn.innerHTML = card.entry.muted ? ICONS.muted : ICONS.volume;
-  btn.title = card.entry.muted ? 'Unmute' : 'Mute';
+  btn.title = (card.entry.muted ? 'Unmute' : 'Mute') + key;
   btn.setAttribute('aria-pressed', String(!card.entry.muted));
   updateVolumeSlider(card);
 }
@@ -889,9 +899,12 @@ function updateVolumeSlider(card) {
 function updateChatButton(card) {
   const btn = card.el.querySelector('[data-action="chat"]');
   const active = state.chatChannel === card.entry.name;
+  // Slot number is known once placed (renderSlots); skip the hint before that.
+  const slot = Number(card.el.dataset.slot);
+  const key = Number.isInteger(slot) ? ` (Alt+${slot + 1})` : '';
   btn.innerHTML = ICONS.chat;
   btn.className = active ? BTN_ACTIVE : BTN;
-  btn.title = active ? 'Close chat' : 'Open chat';
+  btn.title = (active ? 'Close chat' : 'Open chat') + key;
   btn.setAttribute('aria-pressed', String(active));
 }
 
@@ -902,6 +915,22 @@ function toggleChat(name) {
   state.chatChannel = state.chatChannel === name ? null : name;
   save();
   renderChatPanel();
+}
+
+/** Keyboard 'c': close the open chat, or open chat for the first visible stream. */
+function toggleChatPanel() {
+  if (state.chatChannel) {
+    state.chatChannel = null;
+    save();
+    renderChatPanel();
+    return;
+  }
+  const name = state.slots.find(Boolean);
+  if (!name) {
+    showHint('No visible stream to chat with — add one first');
+    return;
+  }
+  toggleChat(name);
 }
 
 function renderChatPanel() {
@@ -958,6 +987,31 @@ function setVolume(card, value) {
   applyVolume(card);
   updateMuteButton(card);
   save();
+}
+
+/** Keyboard 1–4 in quad view: solo a slot's audio (mute the rest).
+    Pressing the same slot again while it is solo'd mutes it too. */
+function soloSlot(index) {
+  if (state.layout !== 4) return;
+  const name = state.slots[index];
+  const card = name && cards.get(name);
+  if (!card) return;
+  const soloed =
+    !card.entry.muted && [...cards.values()].every((c) => c === card || c.entry.muted);
+  for (const c of cards.values()) {
+    const mute = c === card ? soloed : true;
+    if (c.entry.muted === mute) continue;
+    c.entry.muted = mute;
+    if (!mute && c.entry.volume === 0) {
+      // Unmuting a zero-volume stream should be audible again (like toggleMute).
+      c.entry.volume = DEFAULT_VOLUME;
+      applyVolume(c);
+    }
+    applyMute(c);
+    updateMuteButton(c);
+  }
+  save();
+  updateMuteAllButton();
 }
 
 function createCard(entry) {
@@ -1169,16 +1223,18 @@ function applySidebarVisibility() {
   sidebarResizer.classList.toggle('hidden', state.sidebarHidden);
   const label = state.sidebarHidden ? 'Show sidebar' : 'Hide sidebar';
   sidebarToggleBtn.innerHTML = state.sidebarHidden ? ICONS.sidebarShow : ICONS.sidebarHide;
-  sidebarToggleBtn.title = label;
+  sidebarToggleBtn.title = `${label} (S)`;
   sidebarToggleBtn.setAttribute('aria-label', label);
   sidebarToggleBtn.setAttribute('aria-pressed', String(!state.sidebarHidden));
 }
 
-sidebarToggleBtn.addEventListener('click', () => {
+function toggleSidebar() {
   state.sidebarHidden = !state.sidebarHidden;
   applySidebarVisibility();
   save();
-});
+}
+
+sidebarToggleBtn.addEventListener('click', toggleSidebar);
 
 function maxSidebarWidth() {
   return Math.max(MIN_SIDEBAR_WIDTH, Math.min(520, Math.floor(window.innerWidth * 0.5)));
@@ -1224,7 +1280,7 @@ function updateFullscreenButton() {
   const active = Boolean(document.fullscreenElement);
   const label = active ? 'Exit fullscreen' : 'Enter fullscreen';
   fullscreenBtn.innerHTML = active ? ICONS.exitFullscreen : ICONS.fullscreen;
-  fullscreenBtn.title = label;
+  fullscreenBtn.title = `${label} (F)`;
   fullscreenBtn.setAttribute('aria-label', label);
   fullscreenBtn.setAttribute('aria-pressed', String(active));
 }
@@ -1246,6 +1302,95 @@ if (document.fullscreenEnabled) {
 } else {
   fullscreenBtn.classList.add('hidden');
 }
+
+// ---------- help modal & keyboard shortcuts ----------
+
+function toggleHelp() {
+  if (helpModal.open) helpModal.close();
+  else helpModal.showModal();
+}
+
+helpBtn.addEventListener('click', toggleHelp);
+helpCloseBtn.addEventListener('click', () => helpModal.close());
+// A click on the backdrop lands on the dialog element itself (content is wrapped
+// in an inner div), so treat it as a dismiss. Esc closes natively.
+helpModal.addEventListener('click', (e) => {
+  if (e.target === helpModal) helpModal.close();
+});
+
+const SHORTCUTS = {
+  f: () => {
+    if (document.fullscreenEnabled) toggleFullscreen();
+  },
+  m: toggleMuteAll,
+  k: togglePauseAll,
+  l: () => setLayout(state.layout === 1 ? 4 : 1),
+  s: toggleSidebar,
+  c: toggleChatPanel,
+  '/': () => {
+    // The input can't take focus while the sidebar is hidden — reveal it first.
+    if (state.sidebarHidden) toggleSidebar();
+    channelInput.focus();
+  },
+  '?': toggleHelp,
+};
+
+document.addEventListener('keydown', (e) => {
+  // Leave held-key auto-repeat alone.
+  if (e.repeat) return;
+  // Never hijack typing in the channel input, quality selects, etc.
+  const t = e.target;
+  if (t.closest?.('input, select, textarea') || t.isContentEditable) return;
+  // While help is open only '?' (toggle) and Esc (native dialog close) act.
+  if (helpModal.open && e.key !== '?') return;
+  // Ctrl+1–4: toggle focus for that slot, like the card's focus button.
+  // In single view any of them returns to quad (the one focus button's action).
+  // (Interceptable in browsers — unlike Cmd+1–4, which switches tabs on macOS.)
+  if (e.ctrlKey && !e.metaKey && !e.altKey && /^[1-4]$/.test(e.key)) {
+    const index = state.layout === 1 ? 0 : Number(e.key) - 1;
+    const name = state.slots[index];
+    if (name) {
+      e.preventDefault();
+      toggleFocus(name);
+    }
+    return;
+  }
+  // Shift+1–4: toggle mute for that slot only. Shift+digit yields punctuation
+  // in e.key on most layouts, so match the physical key via e.code. In single
+  // view any of them toggles the visible stream (its mute button's action).
+  if (e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && /^Digit[1-4]$/.test(e.code)) {
+    const index = state.layout === 1 ? 0 : Number(e.code.slice(-1)) - 1;
+    const name = state.slots[index];
+    const card = name && cards.get(name);
+    if (card) {
+      e.preventDefault();
+      toggleMute(card);
+    }
+    return;
+  }
+  // Alt/Option+1–4: toggle chat for that slot (quad view only). Option+digit
+  // yields symbols in e.key on macOS, so match the physical key via e.code.
+  if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && /^Digit[1-4]$/.test(e.code)) {
+    if (state.layout === 4) {
+      const name = state.slots[Number(e.code.slice(-1)) - 1];
+      if (name) {
+        e.preventDefault();
+        toggleChat(name);
+      }
+    }
+    return;
+  }
+  // Leave other browser combos (Cmd+F, …) alone.
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  const action = SHORTCUTS[e.key.length === 1 ? e.key.toLowerCase() : e.key];
+  if (action) {
+    e.preventDefault();
+    action();
+  } else if (/^[1-4]$/.test(e.key)) {
+    e.preventDefault();
+    soloSlot(Number(e.key) - 1);
+  }
+});
 
 // ---------- drag & drop ----------
 
@@ -1316,7 +1461,7 @@ for (const btn of layoutSelect.querySelectorAll('button')) {
   btn.addEventListener('click', () => setLayout(Number(btn.dataset.layout)));
 }
 
-pauseAllBtn.addEventListener('click', () => {
+function togglePauseAll() {
   const playable = [...cards.values()].filter((c) => c.player);
   // Any visible stream playing → pause them all; otherwise start them all.
   const pause = playable.some((c) => !c.paused);
@@ -1327,9 +1472,11 @@ pauseAllBtn.addEventListener('click', () => {
     updatePlayButton(card);
   }
   updatePauseAllButton();
-});
+}
 
-muteAllBtn.addEventListener('click', () => {
+pauseAllBtn.addEventListener('click', togglePauseAll);
+
+function toggleMuteAll() {
   // Decide from the visible streams only — off-screen channels must not flip the action.
   const mute = [...cards.values()].some((c) => !c.entry.muted);
   for (const card of cards.values()) {
@@ -1339,7 +1486,9 @@ muteAllBtn.addEventListener('click', () => {
   }
   save();
   updateMuteAllButton();
-});
+}
+
+muteAllBtn.addEventListener('click', toggleMuteAll);
 
 chatCloseBtn.addEventListener('click', () => {
   state.chatChannel = null;

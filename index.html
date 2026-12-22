@@ -19,6 +19,7 @@
           title="Hide sidebar"
           aria-label="Hide sidebar"
           aria-pressed="true"
+          aria-keyshortcuts="s"
           class="grid shrink-0 place-items-center rounded-lg border border-zinc-700 p-2 text-zinc-300 transition-colors hover:bg-zinc-800"
         >
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" class="h-4 w-4">
@@ -53,6 +54,7 @@
             type="button"
             title="Pause all"
             aria-label="Pause all"
+            aria-keyshortcuts="k"
             class="grid shrink-0 place-items-center rounded-lg border border-zinc-700 p-2 text-zinc-300 transition-colors hover:bg-zinc-800"
           ></button>
           <button
@@ -60,6 +62,7 @@
             type="button"
             title="Mute all"
             aria-label="Mute all"
+            aria-keyshortcuts="m"
             class="grid shrink-0 place-items-center rounded-lg border border-zinc-700 p-2 text-zinc-300 transition-colors hover:bg-zinc-800"
           ></button>
           <button
@@ -79,10 +82,23 @@
             title="Enter fullscreen"
             aria-label="Enter fullscreen"
             aria-pressed="false"
+            aria-keyshortcuts="f"
             class="grid shrink-0 place-items-center rounded-lg border border-zinc-700 p-2 text-zinc-300 transition-colors hover:bg-zinc-800"
           >
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" class="h-4 w-4">
               <path stroke-linecap="round" stroke-linejoin="round" d="M3.75 3.75v4.5m0-4.5h4.5m-4.5 0L9 9M3.75 20.25v-4.5m0 4.5h4.5m-4.5 0L9 15M20.25 3.75h-4.5m4.5 0v4.5m0-4.5L15 9m5.25 11.25h-4.5m4.5 0v-4.5m0 4.5L15 15"/>
+            </svg>
+          </button>
+          <button
+            id="help-toggle"
+            type="button"
+            title="Keyboard shortcuts (?)"
+            aria-label="Keyboard shortcuts"
+            aria-keyshortcuts="?"
+            class="grid shrink-0 place-items-center rounded-lg border border-zinc-700 p-2 text-zinc-300 transition-colors hover:bg-zinc-800"
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" class="h-4 w-4">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M9.879 7.519c1.171-1.025 3.071-1.025 4.242 0 1.172 1.025 1.172 2.687 0 3.712-.203.179-.43.326-.67.442-.745.361-1.45.999-1.45 1.827v.75M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Zm-9 5.25h.008v.008H12v-.008Z"/>
             </svg>
           </button>
         </div>
@@ -97,6 +113,7 @@
             type="text"
             autocomplete="off"
             spellcheck="false"
+            aria-keyshortcuts="/"
             placeholder="Channel or twitch.tv link"
             class="w-full min-w-0 rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-sm placeholder-zinc-500 outline-none focus:border-accent-500 focus:ring-2 focus:ring-accent-500/30"
           />
@@ -149,6 +166,52 @@
         <iframe id="chat-frame" title="Twitch chat" class="min-h-0 w-full flex-1"></iframe>
       </aside>
     </div>
+
+    <dialog
+      id="help-modal"
+      aria-labelledby="help-title"
+      class="m-auto max-h-[85vh] w-full max-w-xl overflow-y-auto rounded-xl border border-zinc-700 bg-zinc-900 p-0 text-zinc-100 backdrop:bg-black/60"
+    >
+      <div class="p-5">
+        <div class="flex items-center">
+          <h2 id="help-title" class="text-lg font-bold tracking-tight">Help</h2>
+          <button id="help-close" type="button" title="Close" aria-label="Close"
+            class="ml-auto rounded-md p-1.5 text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-zinc-100">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" class="h-4 w-4"><path stroke-linecap="round" d="M6 6l12 12M18 6 6 18"/></svg>
+          </button>
+        </div>
+
+        <h3 class="mt-4 text-xs font-semibold uppercase tracking-wider text-zinc-500">Keyboard shortcuts</h3>
+        <dl class="mt-2 grid grid-cols-[auto_1fr] items-center gap-x-4 gap-y-1.5 text-sm">
+          <dt><kbd class="kbd">F</kbd></dt><dd class="text-zinc-300">Toggle fullscreen</dd>
+          <dt><kbd class="kbd">M</kbd></dt><dd class="text-zinc-300">Mute / unmute all streams</dd>
+          <dt><kbd class="kbd">K</kbd></dt><dd class="text-zinc-300">Pause / play all streams</dd>
+          <dt><kbd class="kbd">L</kbd></dt><dd class="text-zinc-300">Switch layout (1 ↔ 4 streams)</dd>
+          <dt><kbd class="kbd">S</kbd></dt><dd class="text-zinc-300">Show / hide the sidebar</dd>
+          <dt><kbd class="kbd">C</kbd></dt><dd class="text-zinc-300">Open / close chat</dd>
+          <dt><kbd class="kbd">/</kbd></dt><dd class="text-zinc-300">Focus the add-stream input</dd>
+          <dt class="whitespace-nowrap"><kbd class="kbd">1</kbd>–<kbd class="kbd">4</kbd></dt><dd class="text-zinc-300">Solo a slot's audio in quad view (press again to mute)</dd>
+          <dt class="whitespace-nowrap"><kbd class="kbd">Ctrl</kbd>+<kbd class="kbd">1</kbd>–<kbd class="kbd">4</kbd></dt><dd class="text-zinc-300">Focus a slot; in single view any of them returns to quad</dd>
+          <dt class="whitespace-nowrap"><kbd class="kbd">Shift</kbd>+<kbd class="kbd">1</kbd>–<kbd class="kbd">4</kbd></dt><dd class="text-zinc-300">Mute / unmute a slot; in single view any of them toggles the visible stream</dd>
+          <dt class="whitespace-nowrap"><kbd class="kbd">Alt</kbd>+<kbd class="kbd">1</kbd>–<kbd class="kbd">4</kbd></dt><dd class="text-zinc-300">Open / close a slot's chat (quad view; Alt = Option on macOS)</dd>
+          <dt><kbd class="kbd">?</kbd></dt><dd class="text-zinc-300">Open / close this help</dd>
+          <dt><kbd class="kbd">Esc</kbd></dt><dd class="text-zinc-300">Close this help</dd>
+        </dl>
+        <p class="mt-2 text-xs text-zinc-500">
+          Shortcuts work while keyboard focus is outside the Twitch player and chat iframes —
+          if a key seems dead, click somewhere in the app (e.g. the header) first.
+        </p>
+
+        <h3 class="mt-5 text-xs font-semibold uppercase tracking-wider text-zinc-500">How mttv works</h3>
+        <ul class="mt-2 list-disc space-y-1.5 pl-5 text-sm text-zinc-300">
+          <li>Add channels by name or twitch.tv link in the sidebar. Click a stream to fill the first empty slot, or drag it onto any slot — dragging a card's header swaps slots without reloading streams.</li>
+          <li>Layout is 1 (focused) or 4 (quad) streams. The quad arrangement is remembered while you focus a single stream and restored when you switch back.</li>
+          <li>Each card has play, mute, volume and quality controls; the chat button opens the shared chat panel for that channel.</li>
+          <li>Share copies a link that restores your stream list on any mttv instance.</li>
+          <li>Channels, slots, volume, quality and layout are saved locally in your browser.</li>
+        </ul>
+      </div>
+    </dialog>
 
     <script type="module" src="/src/main.js"></script>
   </body>
